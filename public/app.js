@@ -811,6 +811,33 @@ function readOpenaiOptions(root) {
     ...(field('format') ? { format: field('format').value, frameCount: Number(field('frameCount').value), frameDurationMs: Number(field('frameDurationMs').value) } : {}) };
 }
 
+// MiniMax H3-Image: prompt enhancement only switches off for text-to-image; edits always enhance.
+const imageAspectLabel = (value) => value === 'auto' ? tr('create.aspect.auto') : value;
+
+function minimaxImageOptionsMarkup(value = {}) {
+  const format = ['jpeg', 'png', 'webp'].includes(value?.format) ? value.format : 'jpeg';
+  return `<details class="qwen-options"><summary>${esc(tr('minimaxImage.options'))}</summary><div class="cfg-grid">
+    <label class="check-row"><input data-minimax-image="promptEnhance" type="checkbox"${value?.promptEnhance !== false ? ' checked' : ''}> ${esc(tr('minimaxImage.promptEnhance'))}</label>
+    <label><span>${esc(tr('minimaxImage.format'))}</span><select class="select" data-minimax-image="format">${[['jpeg', 'JPEG'], ['png', 'PNG'], ['webp', 'WEBP']].map(([option, label]) => `<option value="${option}"${format === option ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label data-minimax-compression><span>${esc(tr('minimaxImage.compression'))}</span><input data-minimax-image="compression" type="number" min="0" max="100" step="1" value="${esc(value?.compression ?? 95)}"></label>
+  </div><p class="hint" data-minimax-edit-hint>${esc(tr('minimaxImage.editHint'))}</p><p class="hint">${esc(tr('minimaxImage.optionsHint'))}</p></details>`;
+}
+
+function readMinimaxImageOptions(root) {
+  const field = (name) => root?.querySelector(`[data-minimax-image="${name}"]`);
+  if (!field('format')) return {};
+  return { promptEnhance: field('promptEnhance').checked, format: field('format').value, compression: field('compression').value };
+}
+
+function syncMinimaxImageOptions(root) {
+  const enhance = root?.querySelector('[data-minimax-image="promptEnhance"]');
+  if (!enhance) return;
+  const edit = state.refs.length > 0;
+  enhance.disabled = edit;
+  root.querySelector('[data-minimax-edit-hint]').hidden = !edit;
+  root.querySelector('[data-minimax-compression]').hidden = root.querySelector('[data-minimax-image="format"]').value === 'png';
+}
+
 function syncQwenOptions(root) {
   const enabled = root.querySelector('[data-qwen="promptExtend"]').checked;
   root.querySelector('[data-qwen="thinking"]').disabled = !enabled;
@@ -829,7 +856,8 @@ function renderImageControls() {
     (id) => { state.modelId = id; renderImageControls(); },
     (id) => state.models.find((x) => x.id === id).name);
   chipRow($('#arChips'), m.aspectRatios, state.aspectRatio,
-    (v) => { state.aspectRatio = v; renderImageControls(); });
+    (v) => { state.aspectRatio = v; renderImageControls(); },
+    imageAspectLabel);
   chipRow($('#resChips'), sortedResolutions(m.resolutions), state.resolution,
     (v) => { state.resolution = v; renderImageControls(); });
   state.batch = Math.min(state.batch, m.maxBatch || 4);
@@ -848,6 +876,11 @@ function renderImageControls() {
   qwenRoot.innerHTML = qwenOptionsMarkup(state.qwenImage);
   syncQwenOptions(qwenRoot);
   qwenRoot.oninput = () => { state.qwenImage = readQwenOptions(qwenRoot); syncQwenOptions(qwenRoot); };
+  const minimaxRoot = $('#minimaxImageOptions');
+  minimaxRoot.hidden = m.provider !== 'minimax';
+  minimaxRoot.innerHTML = m.provider === 'minimax' ? minimaxImageOptionsMarkup(state.minimaxImage) : '';
+  syncMinimaxImageOptions(minimaxRoot);
+  minimaxRoot.oninput = () => { state.minimaxImage = readMinimaxImageOptions(minimaxRoot); syncMinimaxImageOptions(minimaxRoot); };
   const batchHint = $('#batchChips').nextElementSibling;
   batchHint.dataset.i18n = m.nativeBatch ? 'qwen.nativeBatch' : 'create.controls.parallel';
   batchHint.textContent = tr(batchHint.dataset.i18n);
@@ -1148,7 +1181,7 @@ function renderRefs() {
     strip.appendChild(add);
   }
   syncReferenceAudioButtons();
-  if (state.mode === 'image') updateEstimate();
+  if (state.mode === 'image') { syncMinimaxImageOptions($('#minimaxImageOptions')); updateEstimate(); }
 }
 
 function addRef(key, fromChar = false, kind = 'image') {
@@ -1812,7 +1845,8 @@ async function generate() {
       resolution: state.resolution, batch: state.batch,
       sirayOptions: model.provider === 'siray' ? state.sirayOptions?.[model.id] || {} : undefined,
       refs: state.refs.map((r) => r.key), labeledRefs,
-      ...(model.openaiExtended ? { openaiImage: readOpenaiOptions($('#openaiImageOptions')) } : {}), ...(model.provider === 'qwen' ? { qwenImage: readQwenOptions($('#qwenImageOptions')) } : {})
+      ...(model.openaiExtended ? { openaiImage: readOpenaiOptions($('#openaiImageOptions')) } : {}), ...(model.provider === 'qwen' ? { qwenImage: readQwenOptions($('#qwenImageOptions')) } : {}),
+      ...(model.provider === 'minimax' ? { minimaxImage: readMinimaxImageOptions($('#minimaxImageOptions')) } : {})
     } : isVideo ? {
       modelId: state.video.modelId, prompt, mode: state.video.mode,
       heygenSceneOptions: model.provider === 'heygen-scene' ? state.video.heygenSceneOptions || {} : undefined,
@@ -2243,7 +2277,7 @@ function showEntry(entry, outputIdx = 0) {
       </div>
       ${entry.outputs.length > 1 ? `<div class="bv-counter">${outputIdx + 1} / ${entry.outputs.length}</div>` : ''}
       ${thumbs}
-      <div class="bv-meta">${esc(entry.modelName)} · ${entry.aspectRatio} · ${entry.resolution}${entry.batch > 1 ? ` · ${esc(tr('create.history.batch', { count: entry.batch }))}` : ''} · ${fmtDate(entry.ts)}${esc(tookMeta)}</div>
+      <div class="bv-meta">${esc(entry.modelName)} · ${esc(imageAspectLabel(entry.aspectRatio))} · ${entry.resolution}${entry.batch > 1 ? ` · ${esc(tr('create.history.batch', { count: entry.batch }))}` : ''} · ${fmtDate(entry.ts)}${esc(tookMeta)}</div>
       <div class="bv-actions">
         <button class="mini-btn" data-act="copy">${IC('copy')} ${esc(tr('create.history.copy'))}</button>
         ${isReusableImageKey(key) ? `<button class="mini-btn" data-act="ref">${IC('link')} ${esc(tr('common.useAsReference'))}</button>
@@ -2333,7 +2367,7 @@ async function regenerate(entry) {
     state.aspectRatio = entry.aspectRatio;
     state.resolution = entry.resolution;
     state.batch = entry.batch || 1;
-    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {};
+    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {};
     state.video.h3ContextIr = entry.h3ContextIr === true;
     state.video.heygenSceneOptions = entry.heygenSceneOptions || {};
     state.refs = (entry.refs || []).map((k, index) => ({ key: k, fromChar: false, kind: entry.refKinds?.[index] }));
@@ -2451,7 +2485,7 @@ function editEntry(entry) {
     state.aspectRatio = entry.aspectRatio;
     state.resolution = entry.resolution;
     state.batch = entry.batch || 1;
-    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {};
+    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {};
     state.refs = (entry.refs || []).map((k) => ({ key: k, fromChar: false }));
     renderImageControls();
   }
@@ -2480,7 +2514,7 @@ function renderHistory() {
       <div class="hist-thumbs">${thumbs}</div>
       <div class="hist-body">
         <div class="hist-prompt">${esc(entry.prompt)}</div>
-        <div class="hist-meta">${esc(entry.modelName)}${entry.type === 'audio' ? ` · ${esc(entry.voiceName || '')}` : entry.type === 'video' ? ` · ${entry.aspectRatio} · ${entry.resolution} · ${entry.duration}s` : ` · ${entry.aspectRatio} · ${entry.resolution}${entry.batch > 1 ? ' · ×' + entry.batch : ''}`} · ${fmtDate(entry.ts)}${entry.durationMs ? ` · ${esc(tr('create.history.took', { duration: fmtDuration(entry.durationMs) }))}` : ''}${entry.errors?.length ? ` · <span class="err">${esc(tr('create.history.batchErrors', { count: entry.errors.length }))}</span>` : ''}</div>
+        <div class="hist-meta">${esc(entry.modelName)}${entry.type === 'audio' ? ` · ${esc(entry.voiceName || '')}` : entry.type === 'video' ? ` · ${entry.aspectRatio} · ${entry.resolution} · ${entry.duration}s` : ` · ${esc(imageAspectLabel(entry.aspectRatio))} · ${entry.resolution}${entry.batch > 1 ? ' · ×' + entry.batch : ''}`} · ${fmtDate(entry.ts)}${entry.durationMs ? ` · ${esc(tr('create.history.took', { duration: fmtDuration(entry.durationMs) }))}` : ''}${entry.errors?.length ? ` · <span class="err">${esc(tr('create.history.batchErrors', { count: entry.errors.length }))}</span>` : ''}</div>
       </div>
       <div class="hist-actions">
         <button class="mini-btn" data-act="view">${IC('eye')} ${esc(tr('create.history.view'))}</button>

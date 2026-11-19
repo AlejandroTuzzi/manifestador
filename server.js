@@ -42,6 +42,7 @@ import {
 } from './lib/providers.js';
 import { mergePricing, imagePrice, videoPrice, omniTokenCost, audioPrice, musicPrice, translatePrice, scriptPrice } from './lib/pricing.js';
 import { generateQwenImage, normalizeQwenOptions, qwenEndpoint, QWEN_ENDPOINT } from './lib/qwen-image.js';
+import { generateMiniMaxImage, normalizeMiniMaxImageOptions } from './lib/minimax-image.js';
 import { createH3PromotionCoordinator, findExistingH3Promotion } from './lib/h3Promotion.js';
 import {
   categoryExists,
@@ -367,6 +368,7 @@ function metadataFromEntry(entry, cfg) {
     aspectRatio: entry.aspectRatio || null, resolution: entry.resolution || null,
     batch: entry.batch || 1, refs: entry.refs || [], voiceId: entry.voiceId || null,
     ...(entry.qwenImage ? { qwenImage: entry.qwenImage } : {}),
+    ...(entry.minimaxImage ? { minimaxImage: entry.minimaxImage } : {}),
     ...(entry.openaiImage ? { openaiImage: entry.openaiImage } : {}),
     voiceName: entry.voiceName || null, cost: entry.cost || 0,
     audioKind: entry.audioKind || (entry.modelId === MUSIC_MODEL.id ? 'music' : entry.type === 'audio' ? 'voice' : null),
@@ -1131,6 +1133,7 @@ async function runImageGeneration(req) {
 
   const batch = Math.max(1, Math.min(model.maxBatch || 4, Math.floor(Number(req.batch) || 1)));
   const qwenImage = model.provider === 'qwen' ? normalizeQwenOptions(req.qwenImage) : null;
+  const minimaxImage = model.provider === 'minimax' ? normalizeMiniMaxImageOptions(req.minimaxImage) : null;
   const apiModel = model.configModelKey ? (cfg[model.configModelKey] || model.apiModel) : model.apiModel;
   const openaiEdit = model.provider === 'openai' ? normalizeOpenAIEdit(req.openaiEdit, apiModel, refs.length) : null;
 
@@ -1161,6 +1164,12 @@ async function runImageGeneration(req) {
           apiKey: cfg.keys.qwen, endpoint: cfg.endpoints.qwen,
           prompt: sentPrompt, preface, refPaths, aspectRatio: req.aspectRatio,
           resolution: req.resolution, count: batch, options: qwenImage
+        });
+      case 'minimax':
+        return generateMiniMaxImage({
+          apiKey: cfg.keys.minimax, endpoint: cfg.endpoints.minimax, apiModel,
+          prompt: sentPrompt, preface, refPaths, aspectRatio: req.aspectRatio,
+          resolution: req.resolution, count: batch, options: minimaxImage
         });
       case 'gemini':
         return generateGemini({
@@ -1200,6 +1209,7 @@ async function runImageGeneration(req) {
         const name = `${ts()}-${model.id}-${newId()}${extForMime(img.mime)}`;
         outputs.push(await saveBuffer('generated', name, img.buffer));
       }
+      errors.push(...(r.value.partialErrors || []));
     } else {
       errors.push(r.reason?.message || String(r.reason));
     }
@@ -1228,6 +1238,7 @@ async function runImageGeneration(req) {
     resolution: req.resolution || 'auto',
     batch,
     ...(qwenImage ? { qwenImage } : {}),
+    ...(minimaxImage ? { minimaxImage } : {}),
     ...(model.provider === 'openai' ? { openaiImage: req.openaiImage || {} } : {}),
     ...(openaiEdit ? { openaiEdit: { mode: openaiEdit.mode } } : {}),
     refs,
