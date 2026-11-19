@@ -38,3 +38,11 @@ test('the quick prompt counter is translated', () => {
     assert.match(fs.readFileSync(new URL(`../public/locales/${locale}.js`, import.meta.url), 'utf8'), /'create\.prompts\.count': '\{visible\} (?:de|of) \{total\}'/);
   }
 });
+
+test('short desktop windows compact the sidebar so the whole menu stays visible', () => {
+  assert.match(css, /@media \(min-width: 901px\) and \(max-height: 980px\) \{[^}]*\.sidebar \{ padding: 14px 12px; gap: 12px; \}[\s\S]*?\.nav-btn \{ padding: 8px 14px; \}/);
+  assert.match(css, /@media \(min-width: 901px\) and \(max-height: 820px\) \{[\s\S]*?\.nav-btn \{ padding: 6px 14px; font-size: 13px; \}[\s\S]*?\.pinned-card \{ padding: 8px 10px; \}/);
+  assert.match(css, /@media \(min-width: 901px\) and \(max-height: 700px\) \{[\s\S]*?\.nav-btn \{ padding: 5px 14px; \}/);
+  // Nav scrolling stays as the last resort for very short windows.
+  assert.match(css, /\.sidebar > nav \{ min-height: 0; overflow-y: auto; \}/);
+});

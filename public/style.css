@@ -134,6 +134,27 @@ nav { display: flex; flex-direction: column; gap: 4px; }
   box-shadow: 0 12px 34px rgba(0,0,0,.28); overflow: hidden;
 }
 .pinned-card:not([hidden]) + .task-monitor { margin-top: 0; }
+/* Short windows: compact the sidebar so the whole menu fits above the task monitor; nav scrolling stays as the last resort. */
+@media (min-width: 901px) and (max-height: 980px) {
+  .sidebar { padding: 14px 12px; gap: 12px; }
+  .logo img { max-height: 46px; }
+  nav { gap: 2px; }
+  .nav-btn { padding: 8px 14px; }
+  .task-monitor { min-height: 104px; }
+}
+@media (min-width: 901px) and (max-height: 820px) {
+  .nav-btn { padding: 6px 14px; font-size: 13px; }
+  .sidebar { gap: 8px; }
+  .task-monitor { min-height: 88px; max-height: 24vh; }
+  .pinned-card { padding: 8px 10px; }
+  .pinned-head { margin-bottom: 4px; }
+  .pinned-info img { width: 32px; height: 32px; }
+}
+@media (min-width: 901px) and (max-height: 700px) {
+  .logo img { max-height: 36px; }
+  .nav-btn { padding: 5px 14px; }
+  .task-monitor { min-height: 72px; }
+}
 .task-monitor-head { display: flex; flex-shrink: 0; align-items: center; gap: 10px; padding: 12px 11px; border-bottom: 1px solid var(--border-soft); }
 .task-monitor-head > div { display: flex; min-width: 0; flex: 1; align-items: baseline; justify-content: space-between; gap: 6px; }
 .task-monitor-head strong { color: #ede9fe; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; }
