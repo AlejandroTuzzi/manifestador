@@ -1443,6 +1443,7 @@ async function runHeyGenVideoGeneration(req, cfg, model) {
 
 const generateHeygenScene = options => sendWithWavReferences(options, generateHeygenSceneRaw, async()=>{});
 const heygenSceneActive = new Set();
+const HEYGEN_SCENE_MAX_ATTEMPTS = 5;
 async function runHeygenSceneGeneration(req, cfg, model) {
   const id = req.heygenSceneRecoveryId || req.generationRequestId || newId();
   if (heygenSceneActive.has(id)) throw heygenSceneError('heygenScenePending',409);
@@ -1485,7 +1486,13 @@ async function runHeygenSceneGeneration(req, cfg, model) {
     await updateJson('heygen-scene-tasks.json',[],jobs=>jobs.filter(job=>job.id!==id));
     return entry;
   } catch(error) {
-    if(error.status>=400 && error.status<500 && ![408,409,429].includes(error.status)) await updateJson('heygen-scene-tasks.json',[],jobs=>jobs.map(job=>job.id===id?{...job,failed:true}:job));
+    // A permanent rejection stops recovery at once; anything else stops after a few attempts so a scene never retries all day.
+    const permanent = error.status>=400 && error.status<500 && ![408,409,429].includes(error.status);
+    await updateJson('heygen-scene-tasks.json',[],jobs=>jobs.map(job=>{
+      if(job.id!==id)return job;
+      const attempts=(Number(job.attempts)||0)+1;
+      return {...job,attempts,failed:Boolean(job.failed||permanent||attempts>=HEYGEN_SCENE_MAX_ATTEMPTS)};
+    }));
     throw error;
   } finally { heygenSceneActive.delete(id); }
 }

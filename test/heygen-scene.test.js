@@ -33,3 +33,29 @@ test('recovery only polls; failures and malformed success envelopes do not fabri
   assert.ok(failed);
   await assert.rejects(generateHeygenScene(base,{fetch:async()=>({ok:true,status:200,json:async()=>({})})}),{localizationCode:'heygenSceneResponse'});
 });
+test('HeyGen API errors keep their HTTP status',async()=>{
+  const { uploadHeyGenAssetWithKey } = await import('../lib/heygen.js');
+  const original=globalThis.fetch;
+  globalThis.fetch=async()=>({ok:false,status:400,json:async()=>({error:{message:"This file can't be used because it doesn't meet our content policy."}})});
+  try {
+    await assert.rejects(uploadHeyGenAssetWithKey({apiKey:'k',buffer:Buffer.from('x'),filename:'a.png',mime:'image/png'}),error=>error.status===400&&/content policy/.test(error.message));
+  } finally { globalThis.fetch=original; }
+});
+test('scene recovery stops after a permanent rejection or a few transient failures',async()=>{
+  const fs=await import('node:fs'),vm=await import('node:vm');
+  const server=fs.readFileSync(new URL('../server.js',import.meta.url),'utf8');
+  let jobs=[],failure;
+  const context=vm.createContext({heygenSceneError:(code,status)=>Object.assign(new Error(code),{status}),generationSettings,newId:()=>'new',
+    readJson:async()=>jobs,updateJson:async(_f,_d,fn)=>{jobs=fn(jobs);return jobs;},resolveAssetKey:async key=>key,
+    LABELED_REFS_PROMPT:'',videoAudioPolicy:()=>'',heygenScenePayload:input=>input,generateHeygenScene:async()=>{throw failure;}});
+  vm.runInContext(server.slice(server.indexOf('const heygenSceneActive'),server.indexOf('async function recoverHeygenScenes')).replace(/^const /gm,'var '),context);
+  const run=()=>context.runHeygenSceneGeneration({heygenSceneRecoveryId:'job',prompt:'scene',refs:[]},{keys:{heygen:'k'}},{id:'heygen-video-1'});
+  failure=Object.assign(new Error('HeyGen API: content policy'),{status:400});
+  await assert.rejects(run);
+  assert.deepEqual([jobs[0].attempts,jobs[0].failed],[1,true]);
+  jobs=[];failure=Object.assign(new Error('network'),{status:503});
+  for(let i=1;i<=4;i++){await assert.rejects(run);assert.equal(jobs[0].failed,false,`attempt ${i}`);}
+  await assert.rejects(run);
+  assert.deepEqual([jobs[0].attempts,jobs[0].failed],[5,true]);
+  await assert.rejects(run,{message:'heygenSceneFailed'});
+});
