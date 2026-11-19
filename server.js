@@ -35,7 +35,7 @@ import { generateNezhaGate, nezhagateError, nezhagateFetch, nezhagateClipPrice }
 import { normalizeOpenAIEdit, openAIEditInstruction } from './lib/openai-image-options.js';
 import { r2Settings, r2Put, r2Delete, r2SignedGetUrl, r2Check } from './lib/r2.js';
 import {
-  generateGemini, analyzeArtStyle, analyzeVocabularyImage, generateSeedream, generateFireRed, generateOpenAIImage, generateSeedanceVideo,
+  generateGemini, analyzeArtStyle, analyzeVocabularyImage, generateSeedream, generateOpenAIImage, generateSeedanceVideo,
   generateSeedance25Video as generateSeedance25VideoRaw, generateGeminiOmniVideo,
   generateMiniMaxH3Video as generateMiniMaxH3VideoRaw, regenerateMiniMaxH3Video as regenerateMiniMaxH3VideoRaw, generateScreenplay,
   listVoices, generateSpeech, generateMusic, translateText, searchUpdatedPricing, testService
@@ -107,7 +107,7 @@ const DEFAULT_CONFIG = {
   photoshopPath: '',
   ffmpegPath: '',
   convertAudioReferencesToWav: true,
-  keys: { gemini: '', googleTranslate: '', ark: '', wavespeed: '', qwen: '', minimax: '', elevenlabs: '', openai: '', suno: '', heygen: '', siray: '', nezhagate: '', r2AccessKeyId: '', r2SecretAccessKey: '', venice: '' },
+  keys: { gemini: '', googleTranslate: '', ark: '', qwen: '', minimax: '', elevenlabs: '', openai: '', suno: '', heygen: '', siray: '', nezhagate: '', r2AccessKeyId: '', r2SecretAccessKey: '', venice: '' },
   openaiModel: 'gpt-5-mini',
   llmGlobalContext: '',
   audioModelId: AUDIO_MODEL.id,
@@ -122,13 +122,11 @@ const DEFAULT_CONFIG = {
   endpoints: {
     qwen: QWEN_ENDPOINT,
     ark: 'https://ark.ap-southeast.bytepluses.com/api/v3',
-    wavespeed: 'https://api.wavespeed.ai/api/v3',
     minimax: 'https://api.minimax.io',
     suno: 'https://api.sunoapi.org'
   },
   seedreamModelId: 'seedream-5-0-lite',
   seedreamProModelId: 'dola-seedream-5-0-pro-260628',
-  fireRedModelId: 'wavespeed-ai/firered-image-v1.1/edit',
   seedance25ModelId: '',
   seedanceModelId: '',
   seedanceMiniModelId: '',
@@ -1182,11 +1180,6 @@ async function runImageGeneration(req) {
           apiKey: cfg.keys.ark, apiModel, endpoint: cfg.endpoints.ark,
           prompt: sentPrompt, preface, refPaths, aspectRatio: req.aspectRatio, resolution: req.resolution,
           nativeResolutionLevels: model.nativeResolutionLevels === true
-        });
-      case 'wavespeed':
-        return generateFireRed({
-          apiKey: cfg.keys.wavespeed, apiModel, endpoint: cfg.endpoints.wavespeed,
-          prompt: sentPrompt, preface, refPaths, aspectRatio: req.aspectRatio
         });
       case 'openai':
         return generateOpenAIImage({
@@ -2279,8 +2272,6 @@ const SERVER_ERROR_CODE_BY_MESSAGE = new Map([
   ['Falta la API key de Gemini (Google AI Studio). Cargala en Configuracion.', 'geminiKeyRequiredLegacy'],
   ['La IA no encontró etiquetas asociadas a los elementos de la imagen.', 'vocabularyNoLabels'],
   ['Falta la API key de BytePlus ModelArk (Ark). Cargala en Configuración.', 'arkKeyRequired'],
-  ['Falta la API key de WaveSpeed para FireRed. Cargala en Configuración.', 'wavespeedKeyRequired'],
-  ['FireRed Image Edit 1.1 necesita al menos una imagen de referencia.', 'fireRedReferenceRequired'],
   ['Falta la API key de OpenAI. Cargala en Configuración.', 'openaiKeyRequired'],
   ['Seedance necesita al menos el fotograma inicial en el modo Inicio → Fin.', 'seedanceStartRequired'],
   ['Seedance tardó más de 15 minutos; la tarea sigue en su consola pero acá la soltamos.', 'seedanceTimeout'],
@@ -4264,7 +4255,6 @@ const server = http.createServer(async (req, res) => {
         endpoints: { ...cfg.endpoints, ...(body.endpoints || {}), qwen: qwenEndpoint(body.endpoints?.qwen ?? cfg.endpoints.qwen) },
         seedreamModelId: body.seedreamModelId ?? cfg.seedreamModelId,
         seedreamProModelId: body.seedreamProModelId ?? cfg.seedreamProModelId,
-        fireRedModelId: body.fireRedModelId ?? cfg.fireRedModelId,
         seedance25ModelId: body.seedance25ModelId ?? cfg.seedance25ModelId,
         seedanceModelId: body.seedanceModelId ?? cfg.seedanceModelId,
         seedanceMiniModelId: body.seedanceMiniModelId ?? cfg.seedanceMiniModelId,
@@ -5214,7 +5204,6 @@ const server = http.createServer(async (req, res) => {
       const endpoint = body.endpoint || (service === 'ark' ? cfg.endpoints.ark
         : service === 'qwen' ? cfg.endpoints.qwen
         : service === 'wan' ? cfg.endpoints.qwen
-        : service === 'wavespeed' ? cfg.endpoints.wavespeed
         : service === 'minimax' ? cfg.endpoints.minimax
           : service === 'suno' ? cfg.endpoints.suno : '');
       const result = await testService({

@@ -2601,7 +2601,7 @@ function renderPromptsPanel() {
   const filtered = state.prompts.filter((pr) =>
     contentIsVisible(pr) && (!state.promptQuickCategory || (pr.category || 'General') === state.promptQuickCategory)
     && (!query || (isLoraPrompt(pr) ? loraSearchText(pr) : `${pr.title} ${pr.text} ${pr.category || ''}`).toLowerCase().includes(query)));
-  toolbar.querySelector('#quickPromptCount').textContent = `${filtered.length} de ${visiblePromptTotal}`;
+  toolbar.querySelector('#quickPromptCount').textContent = tr('create.prompts.count', { visible: filtered.length, total: visiblePromptTotal });
   if (!filtered.length) {
     panel.insertAdjacentHTML('beforeend', `<div class="empty-note" style="padding:14px 0">${esc(tr('create.prompts.noMatch'))}</div>`);
     return;
@@ -8812,7 +8812,6 @@ function fillConfigForm() {
   f.key_gemini.value = c.keys.gemini || '';
   f.key_googleTranslate.value = c.keys.googleTranslate || '';
   f.key_ark.value = c.keys.ark || '';
-  f.key_wavespeed.value = c.keys.wavespeed || '';
   f.key_qwen.value = c.keys.qwen || '';
   f.key_siray.value = c.keys.siray || '';
   f.key_nezhagate.value = c.keys.nezhagate || '';
@@ -8834,13 +8833,11 @@ function fillConfigForm() {
   f.path_video.value = c.paths.video || '';
   f.seedreamModelId.value = c.seedreamModelId || '';
   f.seedreamProModelId.value = c.seedreamProModelId || '';
-  f.fireRedModelId.value = c.fireRedModelId || '';
   f.seedance25ModelId.value = c.seedance25ModelId || '';
   f.seedanceModelId.value = c.seedanceModelId || '';
   f.seedanceMiniModelId.value = c.seedanceMiniModelId || '';
   f.sunoModelId.value = c.sunoModelId || 'V5_5';
   f.endpoint_ark.value = c.endpoints.ark || '';
-  f.endpoint_wavespeed.value = c.endpoints.wavespeed || '';
   f.endpoint_qwen.value = c.endpoints.qwen || '';
   f.endpoint_suno.value = c.endpoints.suno || '';
   f.endpoint_minimax.value = c.endpoints.minimax || '';
@@ -8919,7 +8916,6 @@ $$('.test-btn').forEach((btn) => {
         body.endpoint = f.endpoint_ark.value.trim();
         body.seedreamModelId = f.seedreamModelId.value.trim();
       }
-      if (service === 'wavespeed') body.endpoint = f.endpoint_wavespeed.value.trim();
       if (['qwen', 'wan'].includes(service)) body.endpoint = f.endpoint_qwen.value.trim();
       if (service === 'suno') body.endpoint = f.endpoint_suno.value.trim();
       if (service === 'minimax') body.endpoint = f.endpoint_minimax.value.trim();
@@ -8982,7 +8978,6 @@ $('#configForm').addEventListener('submit', async (e) => {
           gemini: f.key_gemini.value.trim(),
           googleTranslate: f.key_googleTranslate.value.trim(),
           ark: f.key_ark.value.trim(),
-          wavespeed: f.key_wavespeed.value.trim(),
           qwen: f.key_qwen.value.trim(),
           siray: f.key_siray.value.trim(),
           nezhagate: f.key_nezhagate.value.trim(),
@@ -9006,14 +9001,12 @@ $('#configForm').addEventListener('submit', async (e) => {
         },
         endpoints: {
           ark: f.endpoint_ark.value.trim(),
-          wavespeed: f.endpoint_wavespeed.value.trim(),
           qwen: f.endpoint_qwen.value.trim(),
           suno: f.endpoint_suno.value.trim(),
           minimax: f.endpoint_minimax.value.trim()
         },
         seedreamModelId: f.seedreamModelId.value.trim(),
         seedreamProModelId: f.seedreamProModelId.value.trim(),
-        fireRedModelId: f.fireRedModelId.value.trim(),
         seedance25ModelId: f.seedance25ModelId.value.trim(),
         seedanceModelId: f.seedanceModelId.value.trim(),
         seedanceMiniModelId: f.seedanceMiniModelId.value.trim(),

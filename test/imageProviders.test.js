@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, test } from 'node:test';
 
-import { generateFireRed, generateSeedream } from '../lib/providers.js';
+import fs from 'node:fs';
+import * as providers from '../lib/providers.js';
+import { IMAGE_MODELS } from '../lib/models.js';
+import { DEFAULT_PRICING } from '../lib/pricing.js';
+
+const { generateSeedream } = providers;
 
 const originalFetch = global.fetch;
 
@@ -42,47 +47,12 @@ describe('proveedores de edición de imagen', () => {
     assert.equal(outputs[0].buffer.toString(), 'seedream-pro');
   });
 
-  test('FireRed sube referencias, desactiva el filtro adicional y descarga el resultado', async () => {
-    const calls = [];
-    global.fetch = async (url, options = {}) => {
-      calls.push({ url: String(url), options });
-      if (String(url).endsWith('/media/uploads')) {
-        return jsonResponse({ data: {
-          download_url: 'https://media.example/reference.png',
-          upload: { method: 'PUT', url: 'https://storage.example/upload', headers: { 'Content-Type': 'image/png' } }
-        } });
-      }
-      if (String(url) === 'https://storage.example/upload') return new Response('', { status: 200 });
-      if (String(url).endsWith('/wavespeed-ai/firered-image-v1.1/edit')) {
-        return jsonResponse({ data: { id: 'prediction-1', status: 'created' } });
-      }
-      if (String(url).endsWith('/predictions/prediction-1/result')) {
-        return jsonResponse({ data: { id: 'prediction-1', status: 'completed', outputs: ['https://media.example/output.png'] } });
-      }
-      if (String(url) === 'https://media.example/output.png') {
-        return new Response(Buffer.from('firered-result'), { status: 200, headers: { 'Content-Type': 'image/png' } });
-      }
-      throw new Error(`URL inesperada: ${url}`);
-    };
-
-    const outputs = await generateFireRed({
-      apiKey: 'wavespeed-test',
-      apiModel: 'wavespeed-ai/firered-image-v1.1/edit',
-      endpoint: 'https://api.wavespeed.ai/api/v3',
-      prompt: 'Keep the same character and change the background',
-      preface: 'Clean reference images',
-      refPaths: ['data:image/png;base64,aW1hZ2U='],
-      aspectRatio: '9:16'
-    });
-
-    const submit = calls.find((call) => call.url.endsWith('/wavespeed-ai/firered-image-v1.1/edit'));
-    const body = JSON.parse(submit.options.body);
-    assert.deepEqual(body.images, ['https://media.example/reference.png']);
-    assert.equal(body.size, '864*1536');
-    assert.equal(body.enable_safety_checker, false);
-    assert.match(body.prompt, /Clean reference images/);
-    const upload = calls.find((call) => call.url === 'https://storage.example/upload');
-    assert.equal(upload.options.headers.Authorization, undefined);
-    assert.equal(outputs[0].buffer.toString(), 'firered-result');
+  test('WaveSpeed and FireRed are gone from the catalog, settings, code and both languages', () => {
+    assert.equal(IMAGE_MODELS.some((model) => model.provider === 'wavespeed' || /firered/i.test(model.id)), false);
+    assert.equal('generateFireRed' in providers, false);
+    assert.equal(Object.keys(DEFAULT_PRICING.image).some((id) => /firered/i.test(id)), false);
+    for (const file of ['server.js', 'public/app.js', 'public/index.html', 'public/model-families.js', 'lib/providers.js', 'public/locales/es.js', 'public/locales/en.js']) {
+      assert.doesNotMatch(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /wavespeed|firered/i, file);
+    }
   });
 });
