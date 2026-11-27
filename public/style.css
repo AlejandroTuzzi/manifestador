@@ -118,13 +118,12 @@ nav { display: flex; flex-direction: column; gap: 4px; }
   font-size: 10px; text-transform: uppercase; letter-spacing: 1.2px;
   color: var(--pink); font-weight: 700;
 }
-.pinned-info { display: flex; align-items: center; gap: 10px; }
-.pinned-info img {
-  width: 40px; height: 40px; border-radius: 0; object-fit: cover;
-  border: 1px solid rgba(244, 114, 182, 0.4);
-}
-.pinned-info .pi-name { font-size: 13px; font-weight: 700; }
-.pinned-info .pi-voice { font-size: 11px; color: var(--muted); }
+.pinned-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pinned-icon { display: grid; place-items: center; flex: 0 0 32px; height: 32px; border: 1px solid rgba(244, 114, 182, 0.4); color: var(--pink); }
+.pinned-open { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.pinned-open:hover .pi-name, .pinned-open:focus-visible .pi-name { color: var(--pink); }
+.pinned-open:focus-visible { outline: 1px solid var(--violet); outline-offset: 2px; }
+.pinned-info .pi-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
 
 .task-monitor {
   display: flex; flex-direction: column; flex: 0 0 auto;
@@ -148,7 +147,7 @@ nav { display: flex; flex-direction: column; gap: 4px; }
   .task-monitor { min-height: 88px; max-height: 24vh; }
   .pinned-card { padding: 8px 10px; }
   .pinned-head { margin-bottom: 4px; }
-  .pinned-info img { width: 32px; height: 32px; }
+  .pinned-icon { flex-basis: 26px; height: 26px; }
 }
 @media (min-width: 901px) and (max-height: 700px) {
   .logo img { max-height: 36px; }
@@ -234,13 +233,6 @@ h3 { font-size: 15px; }
 .shot-panel-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--border-soft); }
 .shot-panel-head strong { font-size: 14px; }
 .shot-panel-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-
-.pinned-hint {
-  font-size: 12px; color: var(--pink);
-  background: rgba(236, 72, 153, 0.08);
-  border: 1px solid rgba(236, 72, 153, 0.2);
-  padding: 6px 12px; border-radius: 0;
-}
 
 /* ---------- prompt card ---------- */
 .prompt-card {
@@ -1045,6 +1037,9 @@ audio::-webkit-media-controls-volume-slider {
 .prompts-panel > .empty-note:first-child { margin-top: 12px; }
 .prompts-quick-tools .select { min-width: 190px; padding: 7px 9px; }
 .prompts-quick-tools input { flex: 1; min-width: 210px; background: rgba(10,5,18,.65); border: 1px solid var(--border); color: var(--text); padding: 8px 10px; font: inherit; }
+/* Pinned-only filter: a checkbox, not a search field, so it must not stretch or take the field styling. */
+.prompts-quick-tools .prompts-pin-filter { display: flex; flex: none; white-space: nowrap; color: var(--muted); }
+.prompts-quick-tools .prompts-pin-filter input { flex: none; min-width: 0; padding: 0; border: 0; background: none; }
 .asset-session { min-width: 0; }
 .asset-session-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; padding: 0 2px 9px; border-bottom: 1px solid var(--border-soft); margin-bottom: 10px; }
 .asset-session-head h3 { font-size: 14px; text-transform: capitalize; color: #d9ccef; }
@@ -1086,7 +1081,7 @@ audio::-webkit-media-controls-volume-slider {
 #workflowRepositoryList .char-actions { margin-top: auto; padding-top: 6px; gap: 10px; }
 .asset-card:hover { border-color: var(--pink); }
 .asset-card.selected { border-color: var(--pink); outline: 2px solid rgba(236,72,153,.35); outline-offset: -3px; }
-.asset-check, .asset-series, .asset-workspace-project, .asset-download, .asset-info, .asset-copy, .asset-delete { position: absolute; z-index: 3; top: 7px; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.25); background: rgba(8,4,14,.82); color: white; cursor: pointer; }
+.asset-check, .asset-series, .asset-workspace-project, .asset-pinned, .asset-download, .asset-info, .asset-copy, .asset-delete { position: absolute; z-index: 3; top: 7px; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.25); background: rgba(8,4,14,.82); color: white; cursor: pointer; }
 .asset-check { left: 7px; font-size: 16px; }
 .asset-download { left: 7px; top: 112px; color: #a7f3d0; opacity: 0; transition: opacity .12s; }
 .asset-info { right: 77px; color: #d8ccf5; opacity: 0; transition: opacity .12s; }
@@ -1120,7 +1115,6 @@ audio::-webkit-media-controls-volume-slider {
   transition: all 0.13s;
 }
 .char-card:hover { border-color: var(--violet); }
-.char-card.pinned { border-color: var(--pink); }
 .char-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
 .char-avatar {
   width: 56px; height: 56px; border-radius: 0; overflow: hidden;
@@ -1925,6 +1919,11 @@ input[type="number"] { -moz-appearance: textfield; }
 .asset-card:hover .asset-series, .asset-card.selected .asset-series { opacity: 1; }
 .asset-workspace-project { left: 7px; top: 77px; color: #c4b5fd; opacity: 0; transition: opacity .12s; }
 .asset-card:hover .asset-workspace-project, .asset-card.selected .asset-workspace-project { opacity: 1; }
+/* Pinned series or project: one button replaces both; it stays visible once the asset belongs to it. */
+.asset-pinned { left: 7px; top: 42px; color: #f9a8d4; opacity: 0; transition: opacity .12s; }
+.asset-card:hover .asset-pinned, .asset-card.selected .asset-pinned, .asset-pinned.in { opacity: 1; }
+.asset-pinned:focus-visible { opacity: 1; outline: 1px solid var(--violet); }
+.asset-pinned.in { color: #34d399; border-color: rgba(52, 211, 153, .5); cursor: default; }
 .asset-filters .select { background: rgba(10,5,18,.65); color: var(--text); border: 1px solid var(--border); padding: 7px 9px; font: inherit; min-width: 130px; }
 
 /* ---------- proyectos de trabajo ---------- */
@@ -2180,6 +2179,8 @@ body.asset-player-open main { padding-bottom: 132px; }
 
 /* ---------- Ver guion (lectura) ---------- */
 .mini-btn.accent { border-color: var(--pink); color: white; background: rgba(236, 72, 153, 0.14); }
+.tool-btn.accent { border-color: var(--pink); color: white; background: rgba(236, 72, 153, 0.14); }
+.tool-btn.accent:not(:disabled):hover { background: rgba(236, 72, 153, 0.28); }
 .mini-btn.accent:not(:disabled):hover { background: rgba(236, 72, 153, 0.28); }
 .vg-summary { color: var(--muted); margin: 0 0 12px; max-width: 720px; }
 .vg-cast { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }

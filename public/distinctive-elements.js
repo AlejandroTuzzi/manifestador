@@ -173,9 +173,8 @@ $('#btnDistinctive').addEventListener('click', () => {
   distinctiveCursor = { start: box.selectionStart ?? box.value.length, end: box.selectionEnd ?? box.value.length };
   const characters = new Map(distinctiveChoices().map(({ character }) => [character.id, character]));
   $('#distinctiveQuickCharacter').innerHTML = `<option value="">${esc(tr('distinctive.allCharacters'))}</option>` + [...characters.values()].map((character) => `<option value="${esc(character.id)}">${esc(character.name)}</option>`).join('');
-  $('#distinctiveQuickCharacter').value = characters.has(state.pinnedId) ? state.pinnedId : '';
+  $('#distinctiveQuickCharacter').value = '';
   renderDistinctiveQuickVariants();
-  if ([...$('#distinctiveQuickVariant').options].some((option) => option.value === state.characterVariantId)) $('#distinctiveQuickVariant').value = state.characterVariantId;
   renderDistinctiveQuick();
   $('#distinctiveQuickModal').hidden = false;
   $('#distinctiveQuickCharacter').focus();

@@ -82,8 +82,8 @@
 
     <div id="pinnedCard" class="pinned-card" hidden>
       <div class="pinned-head">
-        <span class="pinned-label" data-i18n="create.character.pinnedTitle">Personaje anclado</span>
-        <button id="unpinBtn" class="icon-btn" data-i18n-title="create.character.unpin" title="Desanclar"><svg class="ic"><use href="#i-x"/></svg></button>
+        <span class="pinned-label" id="pinnedLabel"></span>
+        <button id="unpinBtn" class="icon-btn" data-i18n-title="pin.unpin" data-i18n-aria-label="pin.unpin"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
       <div id="pinnedInfo" class="pinned-info"></div>
     </div>
@@ -109,7 +109,6 @@
           <button id="modeMusic" class="mode-btn"><svg class="ic"><use href="#i-music"/></svg><span data-i18n="create.mode.music">Música</span></button>
           <button id="modeComfyUI" class="mode-btn"><svg class="ic"><use href="#i-layers"/></svg><span data-i18n="create.mode.comfyui">ComfyUI</span></button>
         </div>
-        <div id="pinnedHint" class="pinned-hint" hidden></div>
         <button id="btnShotPanel" class="mode-btn shot-tab"><svg class="ic"><use href="#i-clapper"/></svg><span data-i18n="create.scriptShot">Toma del guion</span></button>
       </div>
 
@@ -214,11 +213,6 @@
         <div class="control-row refs-row">
           <label><span data-i18n="create.controls.references">Referencias</span> <span id="refsCount" class="refs-count"></span></label>
           <div id="refsStrip" class="refs-strip"></div>
-        </div>
-        <div id="characterVariantRow" class="control-row" hidden>
-          <label data-i18n="create.controls.character">Personaje</label>
-          <select id="characterVariantSelect" class="select"></select>
-          <span class="hint" data-i18n="create.controls.variantHint">Elegí el original o un outfit variante</span>
         </div>
         <div id="qwenImageOptions" hidden></div>
         <div id="minimaxImageOptions" hidden></div>
@@ -607,6 +601,7 @@
         <button id="btnSelectVisible" class="tool-btn" data-i18n="assets.selectVisible">Seleccionar visibles</button>
         <button id="btnSeriesSelected" class="tool-btn" disabled><svg class="ic"><use href="#i-layers"/></svg> <span data-i18n="common.associateSeries">Asociar a serie</span> <span id="seriesSelectedCount">0</span></button>
         <button id="btnProjectsSelected" class="tool-btn" disabled><svg class="ic"><use href="#i-folder"/></svg> <span data-i18n="common.associateProject">Asociar a proyecto</span> <span id="projectsSelectedCount">0</span></button>
+        <button id="btnPinnedSelected" class="tool-btn accent" hidden disabled><svg class="ic"><use href="#i-pin"/></svg> <span id="pinnedSelectedLabel"></span> <span id="pinnedSelectedCount">0</span></button>
         <button id="btnClassifySelected" class="tool-btn" disabled><svg class="ic"><use href="#i-layers"/></svg> <span data-i18n="assets.categorize">Categorizar</span> <span id="classifySelectedCount">0</span></button>
         <button id="btnDownloadSelected" class="tool-btn" disabled><svg class="ic"><use href="#i-download"/></svg> <span data-i18n="common.download">Descargar</span> <span id="downloadSelectedCount">0</span></button>
         <button id="btnDuplicateSelected" class="tool-btn" disabled><svg class="ic"><use href="#i-copy"/></svg> <span data-i18n="common.duplicate">Duplicar</span> <span id="duplicateSelectedCount">0</span></button>
@@ -749,6 +744,10 @@
           <button class="chip" data-ekind="object" data-i18n="elements.objects">Objetos</button>
         </div>
         <label><span data-i18n="categories.category">Categoría</span> <select id="elementCategoryFilter" class="select"><option value="" data-i18n="common.allFeminine">Todas</option></select></label>
+      </div>
+      <div class="asset-filters character-group-filters">
+        <label><span data-i18n="assets.filters.series">Serie</span> <select id="elementFilterSeries" class="select"><option value="" data-i18n="common.allFeminine">Todas</option></select></label>
+        <label><span data-i18n="assets.filters.project">Proyecto</span> <select id="elementFilterProject" class="select"><option value="" data-i18n="common.allMasculine">Todos</option></select></label>
       </div>
       <div id="elementsGrid" class="chars-grid"></div>
     </section>
@@ -1331,6 +1330,7 @@
     <label><span data-i18n="common.title">Título</span><input id="promptEditorName" type="text" maxlength="120" placeholder="Ej: Retrato editorial" data-i18n-placeholder="prompts.editor.titlePlaceholder" required></label>
     <label><span data-i18n="categories.category">Categoría</span><input id="promptEditorCategory" type="text" maxlength="80" placeholder="General"></label>
     <label class="check-row"><input id="promptEditorNsfw" type="checkbox"> <span data-i18n="common.nsfwContent">Contenido NSFW</span></label>
+    <label class="check-row" id="promptEditorPinRow" hidden><input id="promptEditorPinned" type="checkbox"> <span id="promptEditorPinLabel"></span></label>
     <div id="promptEditorCategoryChips" class="chips"></div>
     <label><span data-i18n="assets.info.type">Tipo</span>
       <select id="promptEditorMode" class="select">
@@ -1587,6 +1587,7 @@
 <script src="distinctive-elements.js"></script>
 <script src="character-profile.js"></script>
 <script src="character-memberships.js"></script>
+<script src="workspace-pin.js"></script>
 <script src="dictation.js"></script>
 <script src="model-families.js"></script>
 <script src="video-thumbnails.js"></script>

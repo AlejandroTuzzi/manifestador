@@ -38,6 +38,7 @@ const state = {
   assetLinks: [],
   promptQuickCategory: '',
   promptQuickSearch: '',
+  promptQuickPinnedOnly: false, // Create's prompt panel: only prompts of the pinned series or project
   history: [],
   voices: null,          // null = aún no cargadas
   audioModels: [],
@@ -93,6 +94,9 @@ const state = {
   characterMembershipDraft: null,
   characterFilterSeriesId: '',
   characterFilterProjectId: '',
+  elementMembershipDraft: null,
+  elementFilterSeriesId: '',
+  elementFilterProjectId: '',
   pendingProjectCharacterId: null,
   projectAssetPicker: null,
   pendingProjectAssetKeys: null,
@@ -146,9 +150,18 @@ const state = {
   generationJobs: [],
   activeGenerations: 0,
   uiTasks: [],             // monitor global de operaciones, visible desde cualquier vista
-  pinnedId: localStorage.getItem('pinnedCharacterId') || '',
-  characterVariantId: localStorage.getItem('pinnedCharacterVariantId') || ''
+  workspacePin: readStoredWorkspacePin() // { kind: 'series' | 'project', id } or null
 };
+
+// The pinned series or project survives reloads; the old pinned character is forgotten.
+function readStoredWorkspacePin() {
+  try {
+    localStorage.removeItem('pinnedCharacterId');
+    localStorage.removeItem('pinnedCharacterVariantId');
+    const pin = JSON.parse(localStorage.getItem('manifestadorWorkspacePin') || 'null');
+    return pin && ['series', 'project'].includes(pin.kind) && /^[a-z0-9]+$/.test(String(pin.id)) ? { kind: pin.kind, id: String(pin.id) } : null;
+  } catch { return null; }
+}
 
 const AUDIO_TAGS = [
   'laughs', 'whispers', 'sighs', 'excited', 'sad', 'angry', 'sarcastic',
@@ -404,9 +417,6 @@ function buildCoverPositioner(entity, onSave) {
   return wrap;
 }
 
-function pinnedChar() {
-  return state.characters.find((c) => c.id === state.pinnedId) || null;
-}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {

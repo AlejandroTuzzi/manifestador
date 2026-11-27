@@ -55,7 +55,7 @@ test('the editor keeps hidden and completed memberships out of the request', asy
   state.characterMembershipDraft = context.characterMembershipDraft('c1');
   assert.deepEqual([...state.characterMembershipDraft].sort(), ['series:s1', 'series:s3', 'series:s4']);
   const html = context.characterMembershipEditorHtml('c1');
-  assert.match(html, /data-character-membership="series:s3" checked disabled/);
+  assert.match(html, /data-membership="series:s3" checked disabled/);
   assert.doesNotMatch(html, /Oculta/);
   assert.match(html, /Serie &lt;A&gt;/);
   state.characterMembershipDraft.delete('series:s1');
@@ -107,7 +107,7 @@ test('the page wires memberships, filters and the HeyGen avatar field', () => {
   assert.match(app, /characterInGroupFilters\(c\)/);
   assert.match(app, /renderCharacterGroupFilters\(\{ openOnly: characterStatusFilter === 'active' \}\)/);
   assert.match(app, /heygenAvatarId: state\.video\.heygenAvatarId/);
-  assert.match(server, /\/api\\\/characters\\\/\(\[a-z0-9\]\+\)\\\/memberships/);
+  assert.match(server, /\/api\\\/\(characters\|elements\|prompts\)\\\/\(\[a-z0-9\]\+\)\\\/memberships/);
   assert.match(server, /const avatarId = String\(req\.heygenAvatarId \|\| ''\)/);
   assert.doesNotMatch(server, /heygenCharacterId/);
 });

@@ -19,7 +19,7 @@ import { createLlmFiles } from './lib/llm-files.js';
 import { importMatch, importIds, rememberImport } from './lib/library-transfer.js';
 import { workflowRepositoryItem, workflowRepositorySummary } from './lib/workflow-repository.js';
 import { assertClosedAssociations } from './lib/closed-associations.js';
-import { applyCharacterMemberships } from './lib/character-memberships.js';
+import { applyCharacterMemberships, MEMBERSHIP_FIELDS } from './lib/character-memberships.js';
 import { exportSeriesArchive, parseSeriesArchive, planSeriesImport, SERIES_ZIP_LIMIT } from './lib/series-transfer.js';
 import { exportInspirationArchive, importInspirationArchive, parseLibraryManifest } from './lib/inspiration-transfer.js';
 import { promises as fs } from 'node:fs';
@@ -3186,6 +3186,11 @@ const ENTITY_META = {
     },
     onDelete: async (id) => {
       await updateJson('element-links.json', [], (links) => links.filter((l) => l.elementId !== id));
+      await updateJson('projects.json', [], (all) => all.map((project) => ({ ...project,
+        elementIds: (project.elementIds || []).filter((elementId) => elementId !== id) })));
+      await updateJson('series.json', [], (all) => all.map((s) => ({
+        ...s, elementIds: (s.elementIds || []).filter((eid) => eid !== id)
+      })));
     }
   }
 };
@@ -5260,7 +5265,7 @@ const server = http.createServer(async (req, res) => {
       await updateJson('prompts.json', [], (all) => [item, ...all]);
       return send(res, 200, item);
     }
-    if (p.startsWith('/api/prompts/') && req.method === 'PUT') {
+    if (p.startsWith('/api/prompts/') && !p.endsWith('/memberships') && req.method === 'PUT') {
       const id = p.split('/').pop();
       const body = await readJsonBody(req);
       let out = null;
@@ -5303,6 +5308,9 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/prompts/') && req.method === 'DELETE') {
       const id = p.split('/').pop();
       await updateJson('prompts.json', [], (all) => all.filter((x) => x.id !== id));
+      await updateJson('projects.json', [], (all) => all.map((project) => ({ ...project,
+        promptIds: (project.promptIds || []).filter((promptId) => promptId !== id) })));
+      await updateJson('series.json', [], (all) => all.map((s) => ({ ...s, promptIds: (s.promptIds || []).filter((pid) => pid !== id) })));
       return send(res, 200, { ok: true });
     }
 
@@ -5473,16 +5481,22 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { keys: created });
     }
 
-    const membershipsMatch = /^\/api\/characters\/([a-z0-9]+)\/memberships$/.exec(p);
+    // Series and project membership of a character, a location/object or a prompt.
+    const membershipsMatch = /^\/api\/(characters|elements|prompts)\/([a-z0-9]+)\/memberships$/.exec(p);
     if (membershipsMatch && req.method === 'PUT') {
-      const id = membershipsMatch[1];
+      const [, base, id] = membershipsMatch;
+      const field = MEMBERSHIP_FIELDS[base];
       const body = await readJsonBody(req);
-      if (!(await readJson('characters.json', [])).some((item) => item.id === id)) {
-        return sendError(res, 404, 'workspaceProjectCharacterMissing', 'Personaje no encontrado.');
+      if (!(await readJson(`${base}.json`, [])).some((item) => item.id === id)) {
+        return base === 'characters'
+          ? sendError(res, 404, 'workspaceProjectCharacterMissing', 'Personaje no encontrado.')
+          : base === 'elements'
+            ? sendError(res, 404, 'workspaceProjectElementMissing', 'Locación u objeto no encontrado.')
+            : sendError(res, 404, 'workspacePromptMissing', 'Prompt no encontrado.');
       }
       let series = [], projects = [];
-      await updateJson('series.json', [], (all) => { const result = applyCharacterMemberships(all, id, body.series); series = result.changed; return result.items; });
-      await updateJson('projects.json', [], (all) => { const result = applyCharacterMemberships(all, id, body.projects, { touchedAt: Date.now() }); projects = result.changed; return result.items; });
+      await updateJson('series.json', [], (all) => { const result = applyCharacterMemberships(all, id, body.series, { field }); series = result.changed; return result.items; });
+      await updateJson('projects.json', [], (all) => { const result = applyCharacterMemberships(all, id, body.projects, { touchedAt: Date.now(), field }); projects = result.changed; return result.items; });
       return send(res, 200, { series, projects });
     }
 

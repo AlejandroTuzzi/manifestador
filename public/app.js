@@ -44,9 +44,6 @@ function setMode(mode) {
   $('#referenceTagsEnabled').checked = state.referenceTagsEnabled === true;
   $('#btnDistinctive').hidden = mode !== 'image' && mode !== 'video';
   $('#btnCamera').hidden = !['image', 'video', 'comfyui'].includes(mode);
-  // el personaje anclado aporta refs distintas según el modo
-  // (asset:// verificado en video, fotos en imagen)
-  if (state.pinnedId) applyPinnedCharacterPhotos();
   $('#modeImage').classList.toggle('active', mode === 'image');
   $('#modeVideo').classList.toggle('active', mode === 'video');
   $('#modeAudio').classList.toggle('active', mode === 'audio');
@@ -93,7 +90,6 @@ function setMode(mode) {
   if (mode === 'image') renderRefs();
   if (mode === 'comfyui') { renderComfyControls(); refreshComfySlots(); }
   renderHighlight();
-  renderPinnedHint();
   updateEstimate();
 }
 
@@ -886,7 +882,6 @@ function renderImageControls() {
   batchHint.textContent = tr(batchHint.dataset.i18n);
   $('#modelNote').textContent = localizedModelNote(m);
   renderRefs();
-  renderCharacterVariantControl();
   updateEstimate();
 }
 
@@ -953,7 +948,7 @@ function renderVideoControls() {
       if (next?.provider !== 'omni' && ['edit', 'extend'].includes(state.video.mode)) state.video.mode = 'reference';
       if (!supportsMultimediaVideoRefs(next)) state.refs = state.refs.filter((ref) => referenceKind(ref) === 'image');
       else if (next.mediaLimits) state.refs = state.refs.filter((ref) => next.mediaLimits[referenceKind(ref)] !== 0);
-      applyPinnedCharacterPhotos(); renderVideoControls();
+      renderVideoControls();
     },
     (id) => state.videoModels.find((x) => x.id === id).name);
   const videoModes = m.modes || (isOmni ? ['reference', 'frames', 'edit', 'extend'] : m.provider === 'wan' ? ['reference', 'first', 'frames'] : ['reference', 'frames']);
@@ -1310,12 +1305,7 @@ function renderVoiceSelect() {
   sel.innerHTML = `<option value="">${esc(tr('create.voice.choose'))}</option>` + voices
     .map((v) => `<option value="${v.id}">${esc(v.name)}${v.category ? ` · ${esc(v.category)}` : ''}</option>`)
     .join('');
-  const pc = pinnedChar();
-  if (pc?.voiceId && voices.some((v) => v.id === pc.voiceId)) {
-    sel.value = pc.voiceId;
-    state.voiceId = pc.voiceId;
-    $('#voiceHint').textContent = tr('create.voice.pinned', { name: pc.name });
-  } else if (state.voiceId && voices.some((v) => v.id === state.voiceId)) {
+  if (state.voiceId && voices.some((v) => v.id === state.voiceId)) {
     sel.value = state.voiceId;
   }
 }
@@ -1350,127 +1340,6 @@ $('#audioModelSelect').addEventListener('change', async (event) => {
     toast(error.message, 'err');
   }
 });
-
-// ---------------------------------------------------------------------------
-// personaje anclado
-// ---------------------------------------------------------------------------
-
-function setPinned(id) {
-  // quitar refs del personaje anterior
-  state.refs = state.refs.filter((r) => !r.fromChar);
-  state.pinnedId = id || '';
-  state.characterVariantId = '';
-  localStorage.setItem('pinnedCharacterId', state.pinnedId);
-  localStorage.setItem('pinnedCharacterVariantId', '');
-  const pc = pinnedChar();
-  if (pc) {
-    applyPinnedCharacterPhotos();
-    if (pc.voiceId) state.voiceId = pc.voiceId;
-    toast(tr('create.character.pinned', { name: pc.name }));
-  }
-  renderPinned();
-  renderPinnedHint();
-  renderRefs();
-  renderVoiceSelect();
-  renderCharacters();
-  renderCharacterVariantControl();
-}
-
-function applyPinnedCharacterPhotos() {
-  state.refs = state.refs.filter((r) => !r.fromChar);
-  const pc = pinnedChar();
-  if (!pc) return;
-  const videoModel = state.mode === 'video' ? currentVideoModel() : null;
-  if (videoModel?.provider === 'heygen') {
-    if (videoModel.requiresRegisteredCharacter) return;
-    const key = pc.photos?.[0];
-    if (key && state.refs.length < activeRefLimit()) state.refs.push({ key, fromChar: true, label: pc.name });
-    return;
-  }
-  // Los personajes reales verificados se conservan como assets privados de
-  // ModelArk cuando el modelo de video pertenece a Seedance.
-  if (state.mode === 'video' && videoModel?.provider === 'seedance' && pc.arkAssetId) {
-    if (state.refs.length < activeRefLimit()) state.refs.push({ key: `asset://${pc.arkAssetId}`, fromChar: true });
-    return;
-  }
-  if (supportsMultimediaVideoRefs(videoModel)) {
-    const variant = (pc.variants || []).find((v) => v.id === state.characterVariantId);
-    const photos = variant?.photos?.length ? variant.photos : pc.photos;
-    const currentImages = state.refs.filter((ref) => referenceKind(ref) === 'image').length;
-    const availableImages = Math.max(0, Math.min(
-      activeRefLimit() - state.refs.length,
-      (videoModel.mediaLimits?.image || 9) - currentImages
-    ));
-    for (const photo of photos.slice(0, availableImages)) {
-      state.refs.push({ key: photo, fromChar: true, kind: 'image', label: pc.name });
-    }
-    return;
-  }
-  // En video, un personaje con rostro real verificado va como asset://
-  // (Seedance rechaza fotos con caras reales como input directo).
-  if (state.mode === 'video' && pc.arkAssetId) {
-    if (state.refs.length < activeRefLimit()) state.refs.push({ key: `asset://${pc.arkAssetId}`, fromChar: true });
-    return;
-  }
-  const variant = (pc.variants || []).find((v) => v.id === state.characterVariantId);
-  const photos = variant?.photos?.length ? variant.photos : pc.photos;
-  for (const photo of photos.slice(0, Math.max(0, activeRefLimit() - state.refs.length))) {
-    state.refs.push({ key: photo, fromChar: true, label: pc.name });
-  }
-}
-
-function renderCharacterVariantControl() {
-  sortEntities();
-  const pc = pinnedChar();
-  const row = $('#characterVariantRow');
-  row.hidden = !pc || !(pc.variants || []).length;
-  if (row.hidden) return;
-  const select = $('#characterVariantSelect');
-  select.innerHTML = `<option value="">${esc(tr('create.character.originalPhotos', { count: pc.photos.length }))}</option>`
-    + (pc.variants || []).map((v) => `<option value="${v.id}">${esc(tr('create.character.variantPhotos', { name: v.name, count: v.photos.length }))}</option>`).join('');
-  select.value = state.characterVariantId;
-}
-
-$('#characterVariantSelect').addEventListener('change', (e) => {
-  state.characterVariantId = e.target.value;
-  localStorage.setItem('pinnedCharacterVariantId', state.characterVariantId);
-  applyPinnedCharacterPhotos();
-  renderRefs();
-  renderPinnedHint();
-});
-
-function renderPinned() {
-  const pc = pinnedChar();
-  const card = $('#pinnedCard');
-  card.hidden = !pc;
-  if (!pc) return;
-  const avatar = pc.photos[0]
-    ? `<img src="${fileUrl(pc.photos[0])}" alt="">`
-    : `<div class="char-avatar ph" style="width:40px;height:40px">${IC('user')}</div>`;
-  $('#pinnedInfo').innerHTML = `${avatar}<div>
-    <div class="pi-name">${esc(pc.name)}</div>
-    <div class="pi-voice">${pc.voiceName ? IC('mic') + ' ' + esc(pc.voiceName) : esc(tr('create.character.noVoice'))}</div>
-  </div>`;
-}
-
-function renderPinnedHint() {
-  const pc = pinnedChar();
-  const hint = $('#pinnedHint');
-  hint.hidden = !pc;
-  if (!pc) return;
-  const variant = (pc.variants || []).find((v) => v.id === state.characterVariantId);
-  hint.textContent = state.mode === 'image'
-    ? tr('create.character.imageRefs', { name: pc.name, variant: ` · ${variant ? variant.name : tr('create.character.original')}` })
-    : state.mode === 'video' && currentVideoModel()?.provider === 'seedance' && pc.arkAssetId
-    ? tr('create.character.verified', { name: pc.name })
-    : state.mode === 'video' && supportsMultimediaVideoRefs()
-    ? tr('create.character.localRefs', { name: pc.name, model: currentVideoModel().name })
-    : state.mode === 'video' && pc.arkAssetId
-    ? tr('create.character.verified', { name: pc.name })
-    : pc.voiceName ? tr('create.character.speaks', { name: pc.name, voice: pc.voiceName }) : tr('create.character.missingVoice', { name: pc.name });
-}
-
-$('#unpinBtn').addEventListener('click', () => setPinned(''));
 
 // ---------------------------------------------------------------------------
 // lista de tomas para video: arma el esqueleto "Shot N:" con sus tiempos
@@ -1750,8 +1619,7 @@ async function generate() {
     const missing = missingComfyRequiredRefs();
     if (missing.length) return toast(tr('create.validation.workflowRefs', { refs: missing.join(', ') }), 'err');
   }
-  const pc = pinnedChar();
-  const voiceId = state.voiceId || pc?.voiceId;
+  const voiceId = state.voiceId;
   const voice = (state.voices || []).find((v) => v.id === voiceId);
   const audioModel = (state.audioModels || []).find((candidate) => candidate.id === state.audioModelId) || state.audioModels?.[0];
   const model = isVideo ? currentVideoModel() : currentModel();
@@ -1838,7 +1706,7 @@ async function generate() {
       : isVideo ? `${model.name} · ${state.video.resolution}${isHeyGen ? '' : ` · ${state.video.duration === -1 ? tr('wan.smartDuration') : `${state.video.duration}s`}`}`
       : isMusic ? `Suno ${state.music.version}${state.music.instrumental ? ` · ${tr('create.queue.instrumental')}` : ''}`
       : isComfy ? comfyJobLabel()
-      : `${audioModel?.name || 'ElevenLabs'} · ${voice?.name || pc?.voiceName || tr('create.history.voiceFallback')}`,
+      : `${audioModel?.name || 'ElevenLabs'} · ${voice?.name || tr('create.history.voiceFallback')}`,
     path: isImage ? '/api/generate/image' : isVideo ? '/api/generate/video' : isMusic ? '/api/generate/music' : isComfy ? '/api/generate/comfyui' : '/api/generate/audio',
     body: isImage ? {
       modelId: state.modelId, prompt, aspectRatio: state.aspectRatio,
@@ -1875,7 +1743,7 @@ async function generate() {
       text: prompt,
       audioModelId: audioModel?.id || state.audioModelId,
       voiceId,
-      voiceName: voice?.name || pc?.voiceName || ''
+      voiceName: voice?.name || ''
     }
   };
   job.body.referenceTagsEnabled = state.referenceTagsEnabled;
@@ -2586,11 +2454,13 @@ function renderPromptsPanel() {
   toolbar.innerHTML = `
     <select class="select" id="quickPromptCategory"><option value="">${esc(tr('create.prompts.allCategories'))}</option>${categories.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
     <input id="quickPromptSearch" type="search" placeholder="${esc(tr('create.prompts.search'))}" value="${esc(state.promptQuickSearch)}">
+    ${pinnedWorkspace() ? `<label class="check-row prompts-pin-filter"><input type="checkbox" id="quickPromptPinned"${state.promptQuickPinnedOnly ? ' checked' : ''}> ${esc(tr('pin.onlyPinned', { name: pinnedWorkspace().label }))}</label>` : ''}
     <span class="hint" id="quickPromptCount"></span>`;
   panel.appendChild(toolbar);
   const categorySelect = toolbar.querySelector('#quickPromptCategory');
   categorySelect.value = state.promptQuickCategory;
   categorySelect.addEventListener('change', () => { state.promptQuickCategory = categorySelect.value; renderPromptsPanel(); });
+  toolbar.querySelector('#quickPromptPinned')?.addEventListener('change', (event) => { state.promptQuickPinnedOnly = event.target.checked; renderPromptsPanel(); });
   toolbar.querySelector('#quickPromptSearch').addEventListener('input', (e) => {
     state.promptQuickSearch = e.target.value;
     renderPromptsPanel();
@@ -2599,7 +2469,7 @@ function renderPromptsPanel() {
   const query = state.promptQuickSearch.trim().toLowerCase();
   const visiblePromptTotal = state.prompts.filter(contentIsVisible).length;
   const filtered = state.prompts.filter((pr) =>
-    contentIsVisible(pr) && (!state.promptQuickCategory || (pr.category || 'General') === state.promptQuickCategory)
+    contentIsVisible(pr) && (!state.promptQuickCategory || (pr.category || 'General') === state.promptQuickCategory) && promptInPinnedFilter(pr)
     && (!query || (isLoraPrompt(pr) ? loraSearchText(pr) : `${pr.title} ${pr.text} ${pr.category || ''}`).toLowerCase().includes(query)));
   toolbar.querySelector('#quickPromptCount').textContent = tr('create.prompts.count', { visible: filtered.length, total: visiblePromptTotal });
   if (!filtered.length) {
@@ -3659,7 +3529,7 @@ function renderAssetsGrid() {
       const card = document.createElement('div');
       card.className = `asset-card${state.selectedAssets.has(a.key) ? ' selected' : ''}`;
       card.dataset.assetKey = a.key;
-      card.innerHTML = `<button class="asset-check" title="${esc(tr('assets.select'))}">${state.selectedAssets.has(a.key) ? '✓' : ''}</button><button class="asset-series" title="${esc(tr('common.associateSeries'))}">${IC('layers')}</button><button class="asset-workspace-project" title="${esc(tr('common.associateProject'))}">${IC('folder')}</button><a class="asset-download" href="${fileUrl(a.key)}" download="${esc(a.name)}" title="${esc(tr('common.download'))}">${IC('download')}</a><button class="asset-info" title="${esc(tr('common.information'))}">${IC('info')}</button>${a.prompt ? `<button class="asset-copy" title="${esc(tr('common.copyPrompt'))}">${IC('copy')}</button>` : ''}<button class="asset-delete" title="${esc(tr('common.delete'))}">${IC('trash')}</button>`;
+      card.innerHTML = `<button class="asset-check" title="${esc(tr('assets.select'))}">${state.selectedAssets.has(a.key) ? '✓' : ''}</button>${assetAssociationButtonsHtml(a.key)}<a class="asset-download" href="${fileUrl(a.key)}" download="${esc(a.name)}" title="${esc(tr('common.download'))}">${IC('download')}</a><button class="asset-info" title="${esc(tr('common.information'))}">${IC('info')}</button>${a.prompt ? `<button class="asset-copy" title="${esc(tr('common.copyPrompt'))}">${IC('copy')}</button>` : ''}<button class="asset-delete" title="${esc(tr('common.delete'))}">${IC('trash')}</button>`;
       if (a.nsfw) card.insertAdjacentHTML('beforeend', nsfwBadgeHtml(a, 'overlay'));
       if (state.assetsZone === 'audio') {
         const kind = a.audioKind || 'voice';
@@ -3678,8 +3548,9 @@ function renderAssetsGrid() {
         card.insertAdjacentHTML('beforeend', `<div class="asset-card-taxonomy">${a.category ? `<span class="category">${esc(a.category)}</span>` : ''}${(a.tags || []).slice(0, 3).map((tag) => `<span>${esc(tag)}</span>`).join('')}</div>`);
       }
       card.querySelector('.asset-check').addEventListener('click', () => toggleAssetSelection(a.key));
-      card.querySelector('.asset-series').addEventListener('click', () => openSeriesAssign(a.key));
-      card.querySelector('.asset-workspace-project').addEventListener('click', () => openProjectAssign(a.key));
+      card.querySelector('.asset-series')?.addEventListener('click', () => openSeriesAssign(a.key));
+      card.querySelector('.asset-workspace-project')?.addEventListener('click', () => openProjectAssign(a.key));
+      card.querySelector('.asset-pinned:not([disabled])')?.addEventListener('click', () => assignAssetsToPinned([a.key]));
       card.querySelector('.asset-info').addEventListener('click', () => openAssetInfo(a));
       card.querySelector('.asset-copy')?.addEventListener('click', () => copyPrompt(a.prompt));
       card.querySelector('.asset-delete').addEventListener('click', () => deleteAssets([a.key]));
@@ -3964,6 +3835,7 @@ function openPromptEditor({ prompt = null, initialText = '', initialMode = state
   $('#promptEditorMode').value = prompt?.mode || (['audio', 'video'].includes(initialMode) ? initialMode : 'image');
   $('#promptEditorText').value = prompt?.text || initialText || '';
   $('#promptEditorNsfw').checked = Boolean(prompt?.nsfw);
+  renderPromptEditorPin(prompt?.id || '');
   renderPromptEditorCategories();
   $('#promptEditorModal').hidden = false;
   setTimeout(() => $('#promptEditorName').focus(), 0);
@@ -4081,6 +3953,7 @@ $('#promptEditorForm').addEventListener('submit', async (e) => {
     return toast(tr('prompts.lora.invocationRequired'), 'err');
   }
   try {
+    let savedId = editor.id;
     if (editor.id) {
       const updated = await api(`/api/prompts/${editor.id}`, { method: 'PUT', body });
       if (!contentIsVisible(updated)) state.prompts = state.prompts.filter((p) => p.id !== editor.id);
@@ -4088,10 +3961,13 @@ $('#promptEditorForm').addEventListener('submit', async (e) => {
       toast(tr('prompts.updated'));
     } else {
       const item = await api('/api/prompts', { method: 'POST', body });
+      savedId = item.id;
       if (!item.nsfw || state.config?.nsfwEnabled) state.prompts.unshift(item);
       if (editor.source === 'quick') $('#promptsPanel').hidden = false;
       toast(tr('prompts.archived'));
     }
+    // The prompt is already saved: a failed assignment is reported without losing it.
+    try { await savePromptPinMembership(savedId); } catch (err) { toast(err.message, 'err'); }
     closePromptEditor();
     renderPromptLibrary();
     renderPromptsPanel();
@@ -4991,6 +4867,15 @@ function toggleAssetSelection(key) {
 // Seleccionar no cambia el contenido ni los filtros de la biblioteca. Actualizar
 // sólo clases y contadores conserva los nodos <video> existentes y evita que el
 // navegador vuelva a descargar/decodear todas sus miniaturas en cada clic.
+// With a pinned series or project the two association buttons become one that assigns to it.
+function assetAssociationButtonsHtml(key) {
+  const pinned = pinnedWorkspace();
+  if (!pinned) return `<button class="asset-series" title="${esc(tr('common.associateSeries'))}">${IC('layers')}</button><button class="asset-workspace-project" title="${esc(tr('common.associateProject'))}">${IC('folder')}</button>`;
+  if (!pinnedAcceptsAsset(key, pinned)) return '';
+  const done = pinnedHasAsset(key, pinned);
+  return `<button class="asset-pinned${done ? ' in' : ''}" title="${esc(pinnedAssignTitle(done, pinned))}" aria-label="${esc(pinnedAssignTitle(done, pinned))}"${done ? ' disabled' : ''}>${IC(done ? 'check' : pinned.kind === 'series' ? 'layers' : 'folder')}</button>`;
+}
+
 function syncAssetSelectionUi() {
   $('#assetsGrid').querySelectorAll('.asset-card[data-asset-key]').forEach((card) => {
     const selected = state.selectedAssets.has(card.dataset.assetKey);
@@ -5012,6 +4897,14 @@ function updateAssetSelection() {
   $('#btnSeriesSelected').disabled = !n;
   $('#projectsSelectedCount').textContent = n;
   $('#btnProjectsSelected').disabled = !n;
+  const pinned = pinnedWorkspace();
+  $('#btnSeriesSelected').hidden = Boolean(pinned);
+  $('#btnProjectsSelected').hidden = Boolean(pinned);
+  $('#btnPinnedSelected').hidden = !pinned;
+  $('#btnPinnedSelected').disabled = !n;
+  $('#pinnedSelectedLabel').textContent = pinned ? pinnedAssignLabel(pinned) : '';
+  $('#btnPinnedSelected').title = pinned ? pinnedAssignTitle(false, pinned) : '';
+  $('#pinnedSelectedCount').textContent = n;
   $('#downloadSelectedCount').textContent = n;
   $('#btnDownloadSelected').disabled = !n;
   $('#classifySelectedCount').textContent = n;
@@ -5103,6 +4996,7 @@ $('#btnDeleteSelected').addEventListener('click', () => deleteAssets([...state.s
 $('#btnDuplicateSelected').addEventListener('click', () => duplicateAssets([...state.selectedAssets]));
 $('#btnSeriesSelected').addEventListener('click', () => openSeriesAssign([...state.selectedAssets]));
 $('#btnProjectsSelected').addEventListener('click', () => openProjectAssign([...state.selectedAssets]));
+$('#btnPinnedSelected').addEventListener('click', () => assignAssetsToPinned([...state.selectedAssets]));
 $('#btnClassifySelected').addEventListener('click', () => {
   const selected = [...state.selectedAssets];
   const first = [...state.assets.generated, ...state.assets.uploads, ...state.assets.video].find((item) => item.key === selected[0]);
@@ -5321,6 +5215,15 @@ function isReusableImageKey(key) {
   return /^(generated|uploads|characters|elements)\//.test(String(key)) && !/\.(svg|gif)$/i.test(String(key));
 }
 
+function lightboxAssociationButtonsHtml(key) {
+  const pinned = pinnedWorkspace();
+  if (!pinned) return `<button class="mini-btn" id="lbSeries">${IC('layers')} ${esc(tr('common.associateSeries'))}</button>
+    ${/^(generated|uploads|audio|video)\//.test(key) ? `<button class="mini-btn" id="lbProject">${IC('folder')} ${esc(tr('common.associateProject'))}</button>` : ''}`;
+  if (!pinnedAcceptsAsset(key, pinned)) return '';
+  const done = pinnedHasAsset(key, pinned);
+  return `<button class="mini-btn${done ? '' : ' accent'}" id="lbPinned" title="${esc(pinnedAssignTitle(done, pinned))}"${done ? ' disabled' : ''}>${IC(done ? 'check' : pinned.kind === 'series' ? 'layers' : 'folder')} ${esc(done ? tr('pin.alreadyIn') : pinnedAssignLabel(pinned))}</button>`;
+}
+
 function closeLightbox() {
   document.querySelector('#lightbox').hidden = true;
   const v = $('#lbVideo');
@@ -5361,8 +5264,7 @@ function openLightbox(key, keys = null, opts = {}) {
     ${!isVideo ? `<button class="mini-btn" id="lbRef">${IC('link')} ${esc(tr('common.useAsReference'))}</button>` : ''}
     ${!isVideo && isReusableImageKey(key) ? `<button class="mini-btn" id="lbEditAsset">${IC('edit')} ${esc(tr('assetEditor.title'))}</button>` : ''}
     ${!isVideo && isReusableImageKey(key) ? `<button class="mini-btn" id="lbAssociate">${IC('user')} ${esc(tr('common.associateEntity'))}</button>` : ''}
-    <button class="mini-btn" id="lbSeries">${IC('layers')} ${esc(tr('common.associateSeries'))}</button>
-    ${/^(generated|uploads|audio|video)\//.test(key) ? `<button class="mini-btn" id="lbProject">${IC('folder')} ${esc(tr('common.associateProject'))}</button>` : ''}
+    ${lightboxAssociationButtonsHtml(key)}
     ${!isVideo && isReusableImageKey(key) ? `<button class="mini-btn" id="lbCharacter">${IC('user')} ${esc(tr('common.convertCharacter'))}</button><button class="mini-btn" id="lbElement">${IC('globe')} ${esc(tr('common.convertElement'))}</button>` : ''}
     ${!isVideo ? `<button class="mini-btn" id="lbPhotoshop">${IC('pen')} ${esc(tr('common.openPhotoshop'))}</button>` : ''}
     ${/^(generated|uploads|audio|video)\//.test(key) ? `<button class="mini-btn" id="lbDuplicate">${IC('copy')} ${esc(tr('common.duplicate'))}</button>` : ''}
@@ -5395,6 +5297,12 @@ function openLightbox(key, keys = null, opts = {}) {
   });
   $('#lbAssociate')?.addEventListener('click', () => associateAsset(key));
   $('#lbSeries')?.addEventListener('click', () => openSeriesAssign(key));
+  $('#lbPinned')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    if (await assignAssetsToPinned([key])) button.outerHTML = lightboxAssociationButtonsHtml(key);
+    else button.disabled = false;
+  });
   $('#lbProject')?.addEventListener('click', () => openProjectAssign(key));
   $('#lbEditAsset')?.addEventListener('click', () => openAssetEditor(key));
   $('#lbDuplicate')?.addEventListener('click', () => duplicateAssets([key]));
@@ -5723,7 +5631,6 @@ $('#associateAssetForm').addEventListener('submit', async (e) => {
         state.elements[state.elements.findIndex((x) => x.id === ownerId)] = updated;
       } else {
         state.characters[state.characters.findIndex((x) => x.id === ownerId)] = updated;
-        if (state.pinnedId === ownerId) { applyPinnedCharacterPhotos(); renderRefs(); renderCharacterVariantControl(); }
       }
     }
     $('#associateAssetModal').hidden = true;
@@ -5734,7 +5641,7 @@ $('#associateAssetForm').addEventListener('submit', async (e) => {
       owner: owner.name,
       variant: variant?.name || tr('picker.original')
     }));
-    if (isElement) renderElements(); else { renderCharacters(); renderPinned(); }
+    if (isElement) renderElements(); else renderCharacters();
   } catch (err) {
     toast(err.message, 'err');
   } finally {
@@ -5880,6 +5787,7 @@ function renderProjectCharacterChoices() {
 
 function renderProjects() {
   sortEntities();
+  renderWorkspacePinCard();
   $$('#projectArchiveTabs [data-project-archive]').forEach((button) => {
     const active = (button.dataset.projectArchive === 'archived') === Boolean(state.projectArchiveView);
     button.classList.toggle('active', active);
@@ -5912,12 +5820,14 @@ function renderProjects() {
         return `<label class="project-card-task${task.done ? ' done' : ''}"><input type="checkbox" data-project-task="${index}" ${task.done ? 'checked' : ''}><span>${esc(task.name || tr('projects.untitledTask'))}</span>${taskMeta ? `<small class="${taskDeadline.className}">${esc(taskMeta)}</small>` : ''}</label>`;
       }).join('') : `<span class="hint">${esc(tr('projects.noTasks'))}</span>`}</div>
       <div class="char-actions">
+        ${workspacePinButtonHtml('project', project)}
         <button class="mini-btn" data-project-action="edit">${IC('edit')} ${esc(tr('common.edit'))}</button>
         <button class="mini-btn" data-project-action="assets">${IC('image')} ${esc(tr('projects.assets'))}${project.assetKeys?.length ? ` (${project.assetKeys.length})` : ''}</button>
         <button class="mini-btn" data-project-action="archive">${IC(project.archived ? 'refresh' : 'folder')} ${esc(tr(project.archived ? 'projects.reopen' : 'projects.close'))}</button>
         <button class="mini-btn danger" data-project-action="delete" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
       </div>`;
     bindLinkedCharacterButtons(card);
+    bindWorkspacePinButtons(card);
     card.querySelectorAll('[data-project-task]').forEach((input) => input.addEventListener('change', async () => {
       input.disabled = true;
       const tasks = cloneProjectTasks(project.tasks);
@@ -6270,6 +6180,7 @@ $('#seriesImportInput').addEventListener('change', async event => {
 
 function renderSeries() {
   sortEntities();
+  renderWorkspacePinCard();
   const grid = $('#seriesGrid');
   const seriesItems = state.series.filter(item => Boolean(item.archived) === Boolean(state.seriesArchiveView));
   if (!seriesItems.length) {
@@ -6294,6 +6205,7 @@ function renderSeries() {
         : `<span class="hint">${esc(tr('series.noCharacters'))}</span>`}</div>
       <div class="char-actions">
         <button class="mini-btn accent" data-act="view">${IC('eye')} ${esc(tr('series.viewScript'))}</button>
+        ${workspacePinButtonHtml('series', s)}
         <button class="mini-btn" data-act="export">${IC('download')} ${esc(tr('series.exportZip'))}</button>
         <button class="mini-btn" data-act="finish">${IC(s.archived ? 'refresh' : 'check')} ${esc(tr(s.archived ? 'projects.reopen' : 'series.finish'))}</button>
         <button class="mini-btn" data-act="edit">${IC('edit')} ${esc(tr('common.edit'))}</button>
@@ -6303,6 +6215,7 @@ function renderSeries() {
         <button class="mini-btn danger" data-act="del" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
       </div>`;
     bindLinkedCharacterButtons(card);
+    bindWorkspacePinButtons(card);
     card.querySelectorAll('[data-act]').forEach((b) => {
       b.addEventListener('click', async () => {
         const act = b.dataset.act;
@@ -7340,7 +7253,7 @@ function renderCharacters() {
   grid.innerHTML = '';
   for (const c of characters) {
     const card = document.createElement('div');
-    card.className = 'char-card' + (c.id === state.pinnedId ? ' pinned' : '');
+    card.className = 'char-card';
     const avatar = avatarHtml(c, 'user');
     const minis = c.photos.slice(1, 5).map((p) => `<img src="${fileUrl(p)}" alt="">`).join('')
       + (c.photos.length > 5 ? `<div class="more">+${c.photos.length - 5}</div>` : '');
@@ -7356,14 +7269,13 @@ function renderCharacters() {
       ${inSeries.length ? `<div class="char-series">${IC('layers')} ${inSeries.map((s) => esc(s.title)).join(' · ')}</div>` : ''}
       <div class="char-photos-mini">${minis}</div>
       <div class="char-actions">
-        <button class="mini-btn" data-act="pin">${IC('pin')} ${esc(c.id === state.pinnedId ? tr('characters.pinned') : tr('characters.pin'))}</button>
         <button class="mini-btn" data-act="use">${IC('link')} ${esc(tr('characters.usePhotos'))}</button>
         <button class="mini-btn" data-act="edit">${IC('edit')} ${esc(tr('common.edit'))}</button>
         <button class="mini-btn" data-act="variants">${esc(tr('characters.variants'))}</button>
         <button class="mini-btn" data-act="gallery">${IC('eye')} ${esc(tr('characters.viewPhotos'))}</button>
         <button class="mini-btn" data-act="assets">${IC('image')} Assets${linkedCount ? ` (${linkedCount})` : ''}</button>
-        <button class="mini-btn" data-act="project">${IC('folder')} ${esc(tr('common.associateProject'))}</button>
-        <button class="mini-btn" data-act="series">${IC('layers')} ${esc(tr('common.associateSeries'))}</button>
+        ${pinnedWorkspace() ? pinnedOwnerButtonHtml('character', c.id, 'data-act') : `<button class="mini-btn" data-act="project">${IC('folder')} ${esc(tr('common.associateProject'))}</button>
+        <button class="mini-btn" data-act="series">${IC('layers')} ${esc(tr('common.associateSeries'))}</button>`}
         <button class="mini-btn" data-act="retirement">${IC(c.retired ? 'refresh' : 'folder')} ${esc(tr(c.retired ? 'characters.restoreRetired' : 'characters.retire'))}</button>
         <a class="mini-btn" href="/api/characters/${c.id}/export" download>${IC('download')} ${esc(tr('characters.export'))}</a>
         <button class="mini-btn danger" data-act="del" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
@@ -7377,12 +7289,11 @@ function renderCharacters() {
           try {
             const updated=await api(`/api/characters/${c.id}/retirement`,{method:'PUT',body:{retired:!c.retired}});
             state.characters=state.characters.map(item=>item.id===c.id?updated:item);
-            if(updated.retired && state.pinnedId===c.id)setPinned('');
             renderCharacters();
           } catch(error){toast(error.message,'err');} finally {b.disabled=false;}
           return;
         }
-        if (act === 'pin') setPinned(c.id === state.pinnedId ? '' : c.id);
+        if (act === 'pinned') assignOwnerToPinned('character', c.id);
         if (act === 'use') {
           setMode('image');
           for (const p of c.photos) addRef(p, false);
@@ -7402,7 +7313,6 @@ function renderCharacters() {
           state.characters = state.characters.filter((x) => x.id !== c.id);
           state.workspaceProjects.forEach((project) => { project.characterIds = (project.characterIds || []).filter((id) => id !== c.id); });
           state.series.forEach((s) => { s.characterIds = (s.characterIds || []).filter((cid) => cid !== c.id); });
-          if (state.pinnedId === c.id) setPinned('');
           renderCharacters();
         }
       });
@@ -7562,7 +7472,6 @@ function renderCharModal() {
       const updated = await api(`/api/characters/${id}`, { method: 'PUT', body: { avatarPos } });
       state.characters[state.characters.findIndex((x) => x.id === id)] = updated;
       renderCharacters();
-      renderPinned();
     }));
   }
 
@@ -7608,7 +7517,6 @@ function renderCharModal() {
         toast(created.photos.length ? tr('characters.createdWithPhoto') : tr('characters.createdAddPhotos'));
       }
       renderCharacters();
-      renderPinned();
     } catch (e) {
       toast(e.message, 'err');
     } finally {
@@ -7633,7 +7541,6 @@ function renderCharModal() {
       }
       renderCharModal();
       renderCharacters();
-      renderPinned();
     };
     $('#fileInput').click();
   });
@@ -7651,8 +7558,7 @@ function renderCharModal() {
       if (!confirm(tr('characters.editor.deleteVariantConfirm', { name: variant.name }))) return;
       const updated = await api(`/api/characters/${id}/variants/${variantId}`, { method: 'DELETE' });
       state.characters[state.characters.findIndex((x) => x.id === id)] = updated;
-      if (state.characterVariantId === variantId) { state.characterVariantId = ''; applyPinnedCharacterPhotos(); }
-      renderCharModal(); renderCharacters(); renderCharacterVariantControl(); renderRefs();
+      renderCharModal(); renderCharacters();
     });
     item.querySelector('[data-vact="fromassets"]').addEventListener('click', () => openCharAssetPicker(id, variantId));
     item.querySelector('[data-vact="photo"]').addEventListener('click', () => {
@@ -7664,16 +7570,14 @@ function renderCharModal() {
           updated = await api(`/api/characters/${id}/variants/${variantId}/photos`, { method: 'POST', body: { name: f.name, dataUrl } });
         }
         if (updated) state.characters[state.characters.findIndex((x) => x.id === id)] = updated;
-        if (state.pinnedId === id && state.characterVariantId === variantId) { applyPinnedCharacterPhotos(); renderRefs(); }
-        renderCharModal(); renderCharacters(); renderCharacterVariantControl();
+        renderCharModal(); renderCharacters();
       };
       $('#fileInput').click();
     });
     item.querySelectorAll('[data-vphoto]').forEach((button) => button.addEventListener('click', async () => {
       const updated = await api(`/api/characters/${id}/variants/${variantId}/photos?key=${encodeURIComponent(button.dataset.vphoto)}`, { method: 'DELETE' });
       state.characters[state.characters.findIndex((x) => x.id === id)] = updated;
-      if (state.pinnedId === id && state.characterVariantId === variantId) { applyPinnedCharacterPhotos(); renderRefs(); }
-      renderCharModal(); renderCharacters(); renderCharacterVariantControl();
+      renderCharModal(); renderCharacters();
     }));
     // ficha de la variante: marca/quita esta foto como imagen canónica
     item.querySelectorAll('[data-vficha]').forEach((button) => button.addEventListener('click', async () => {
@@ -7692,7 +7596,6 @@ function renderCharModal() {
       state.characters[i] = updated;
       renderCharModal();
       renderCharacters();
-      renderPinned();
     });
   });
 
@@ -7749,10 +7652,8 @@ function setupCharPhotoDrag(id) {
     try {
       const updated = await api(`/api/characters/${id}/photos`, { method: 'PUT', body: { order } });
       state.characters[i] = updated;
-      if (state.pinnedId === id && !state.characterVariantId) applyPinnedCharacterPhotos();
       renderCharModal();
       renderCharacters();
-      renderPinned();
       renderRefs();
     } catch (err) {
       toast(err.message, 'err');
@@ -7796,10 +7697,8 @@ function refreshPickerEntity(updated, cp = state.charAssetPicker) {
     renderElements();
   } else {
     state.characters[state.characters.findIndex((x) => x.id === cp.ownerId)] = updated;
-    if (state.pinnedId === cp.ownerId) { applyPinnedCharacterPhotos(); renderRefs(); renderCharacterVariantControl(); }
     if (state.editingCharId === cp.ownerId) renderCharModal();
     renderCharacters();
-    renderPinned();
   }
 }
 
@@ -7898,7 +7797,7 @@ $('#variantEditorForm').addEventListener('submit', async (e) => {
     } else {
       state.characters[state.characters.findIndex((x) => x.id === ownerId)] = updated;
       closeVariantEditor();
-      renderCharModal(); renderCharacters(); renderCharacterVariantControl();
+      renderCharModal(); renderCharacters();
     }
     toast(variantId ? tr('characters.variant.updated') : tr('characters.variant.created'));
   } catch (err) {
@@ -7927,10 +7826,12 @@ function renderElements() {
   state.elementCategoryFilter = catSel.value;
   $$('#elementKindChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.ekind === state.elementKindFilter));
 
+  renderElementGroupFilters();
   const grid = $('#elementsGrid');
   const items = state.elements.filter((el) =>
     contentIsVisible(el) && (!state.elementKindFilter || el.kind === state.elementKindFilter)
-    && (!state.elementCategoryFilter || (el.category || '') === state.elementCategoryFilter));
+    && (!state.elementCategoryFilter || (el.category || '') === state.elementCategoryFilter)
+    && elementInGroupFilters(el));
   if (!items.length) {
     grid.innerHTML = `<div class="empty-note">${esc(tr('elements.empty'))}</div>`;
     return;
@@ -7956,6 +7857,7 @@ function renderElements() {
         <button class="mini-btn" data-eact="edit">${IC('edit')} ${esc(tr('common.edit'))}</button>
         <button class="mini-btn" data-eact="gallery">${IC('eye')} ${esc(tr('characters.viewPhotos'))}</button>
         <button class="mini-btn" data-eact="assets">${IC('image')} Assets${linkedCount ? ` (${linkedCount})` : ''}</button>
+        ${pinnedOwnerButtonHtml('element', el.id, 'data-eact')}
         <button class="mini-btn danger" data-eact="del" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
       </div>`;
     card.querySelectorAll('[data-eact]').forEach((b) => {
@@ -7971,6 +7873,7 @@ function renderElements() {
         if (act === 'edit') openElementModal(el.id);
         if (act === 'gallery') openElementGallery(el.id);
         if (act === 'assets') openElementAssets(el.id);
+        if (act === 'pinned') assignOwnerToPinned('element', el.id);
         if (act === 'del') {
           if (!confirm(tr('elements.deleteConfirm', { name: el.name }))) return;
           await api(`/api/elements/${el.id}`, { method: 'DELETE' });
@@ -7997,6 +7900,7 @@ $('#elementCategoryFilter').addEventListener('change', () => {
 function openElementModal(id, assetKey = null) {
   state.editingElementId = id || null;
   state.pendingElementAsset = id ? null : assetKey;
+  state.elementMembershipDraft = elementMembershipDraft(id || '');
   $('#elementModalTitle').textContent = id ? tr('elements.editTitle') : tr('elements.new');
   renderElementModal();
   $('#elementModal').hidden = false;
@@ -8026,6 +7930,7 @@ function renderElementModal() {
     <div id="elCategoryChips" class="chips"></div>
     <label>${esc(tr('common.description'))}<textarea id="elDescription" rows="3">${esc(el?.description || '')}</textarea></label>
     <label class="check-row"><input type="checkbox" id="elNsfw"${el?.nsfw ? ' checked' : ''}> ${esc(tr('common.nsfwContent'))}</label>
+    ${elementMembershipEditorHtml(id || '')}
     ${el ? `
     ${el.photos.length ? `<div class="variant-manager"><label>${esc(tr('characters.editor.cover'))}</label><div id="elCover"></div></div>` : ''}
     <div class="variant-manager">
@@ -8058,6 +7963,7 @@ function renderElementModal() {
   });
   renderElCategoryChips();
   $('#elCategory').addEventListener('input', renderElCategoryChips);
+  bindElementMembershipEditor();
 
   const refreshElement = (updated) => {
     if (!contentIsVisible(updated)) {
@@ -8082,7 +7988,9 @@ function renderElementModal() {
     if (!payload.name) return toast(tr('assets.info.nameRequired'), 'err');
     try {
       if (id) {
-        refreshElement(await api(`/api/elements/${id}`, { method: 'PUT', body: payload }));
+        const updated = await api(`/api/elements/${id}`, { method: 'PUT', body: payload });
+        await saveElementMemberships(id);
+        refreshElement(updated);
         toast(tr('common.saved'));
       } else {
         let created = await api('/api/elements', { method: 'POST', body: payload });
@@ -8090,6 +7998,7 @@ function renderElementModal() {
           created = await api(`/api/elements/${created.id}/photos`, { method: 'POST', body: { assetKey: state.pendingElementAsset } });
         }
         state.elements.unshift(created);
+        try { await saveElementMemberships(created.id); } finally { state.elementMembershipDraft = elementMembershipDraft(created.id); }
         state.editingElementId = created.id;
         state.pendingElementAsset = null;
         $('#elementModalTitle').textContent = tr('elements.editTitle');
@@ -9086,20 +8995,14 @@ async function init() {
     return;
   }
   renderImageControls();
-  if (state.pinnedId && pinnedChar()) {
-    if (!(pinnedChar().variants || []).some((v) => v.id === state.characterVariantId)) state.characterVariantId = '';
-    applyPinnedCharacterPhotos();
-    renderRefs();
-    renderCharacterVariantControl();
-  }
+  if (state.workspacePin && !pinnedWorkspace()) clearWorkspacePin();
+  applyPinFilters();
+  renderWorkspacePinCard();
   renderTagPalette();
   renderHistory();
   renderCharacters();
-  renderPinned();
-  renderPinnedHint();
   fillConfigForm();
   setMode('image');
-  if (state.pinnedId && !pinnedChar()) setPinned('');
   syncWanGenerationJobs();
   setInterval(syncWanGenerationJobs, 10000);
   syncSirayGenerationJobs();
