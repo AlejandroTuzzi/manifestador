@@ -14,7 +14,7 @@ const sirayVideo = id => SIRAY_VIDEO_MODELS.find(model => model.id === id);
 const json = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } });
 
 test('Seedream sends two distinct references in order using its i2i schema and completes the async flow', async () => {
-  const model = SIRAY_IMAGE_MODELS.find(item => item.id.includes('seedream'));
+  const model = SIRAY_IMAGE_MODELS.find(item => item.id === 'siray-seedream-5-pro-spicy');
   const refs = ['data:image/png;base64,b2JqZWN0', 'data:image/png;base64,YmFja2dyb3VuZA=='];
   let posts = 0, persisted = false;
   const output = await generateSiray({ model, apiKey:'test-key', prompt:'Place the object from image one on the background from image two.', resolution:'2K', aspectRatio:'9:16', options:{ output_format:'jpg' },
@@ -162,7 +162,7 @@ test('Qwen and Wan image jobs persist and finish with mixed-case success respons
 
 test('Siray uses existing families and preserves defaults, with latest video versions and both Wan tiers', () => {
   assert.equal(IMAGE_MODELS[0].id, 'nano-banana-pro');
-  assert.equal(SIRAY_VIDEO_MODELS.length, 4);
+  assert.equal(SIRAY_VIDEO_MODELS.length, 5);
   assert.ok(SIRAY_VIDEO_MODELS.every(model => !/2-0|wan-2/.test(model.id)));
   assert.equal(sirayVideo('siray-wan-3-prime-spicy').id, 'siray-wan-3-prime-spicy');
   const context = {};

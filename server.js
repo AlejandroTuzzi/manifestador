@@ -32,10 +32,11 @@ import { spawn, execFile } from 'node:child_process';
 import { IMAGE_MODELS, VIDEO_MODELS, AUDIO_MODELS, AUDIO_MODEL, MUSIC_MODEL, getImageModel, getVideoModel, getAudioModel } from './lib/models.js';
 import { generateSiray, sirayError } from './lib/siray.js';
 import { generateNezhaGate, nezhagateError, nezhagateFetch, nezhagateClipPrice } from './lib/nezhagate.js';
+import { generateMagi, wavespeedError, WAVESPEED_ENDPOINT } from './lib/wavespeed-magi.js';
 import { normalizeOpenAIEdit, openAIEditInstruction } from './lib/openai-image-options.js';
 import { r2Settings, r2Put, r2Delete, r2SignedGetUrl, r2Check } from './lib/r2.js';
 import {
-  generateGemini, analyzeArtStyle, analyzeVocabularyImage, generateSeedream, generateOpenAIImage, generateSeedanceVideo,
+  generateGemini, generateGeminiInteraction, analyzeArtStyle, analyzeVocabularyImage, generateSeedream, generateOpenAIImage, generateSeedanceVideo,
   generateSeedance25Video as generateSeedance25VideoRaw, generateGeminiOmniVideo,
   generateMiniMaxH3Video as generateMiniMaxH3VideoRaw, regenerateMiniMaxH3Video as regenerateMiniMaxH3VideoRaw, generateScreenplay,
   listVoices, generateSpeech, generateMusic, translateText, searchUpdatedPricing, testService
@@ -107,7 +108,7 @@ const DEFAULT_CONFIG = {
   photoshopPath: '',
   ffmpegPath: '',
   convertAudioReferencesToWav: true,
-  keys: { gemini: '', googleTranslate: '', ark: '', qwen: '', minimax: '', elevenlabs: '', openai: '', suno: '', heygen: '', siray: '', nezhagate: '', r2AccessKeyId: '', r2SecretAccessKey: '', venice: '' },
+  keys: { gemini: '', googleTranslate: '', ark: '', qwen: '', minimax: '', elevenlabs: '', openai: '', suno: '', heygen: '', siray: '', nezhagate: '', wavespeed: '', r2AccessKeyId: '', r2SecretAccessKey: '', venice: '' },
   openaiModel: 'gpt-5-mini',
   llmGlobalContext: '',
   audioModelId: AUDIO_MODEL.id,
@@ -123,14 +124,15 @@ const DEFAULT_CONFIG = {
     qwen: QWEN_ENDPOINT,
     ark: 'https://ark.ap-southeast.bytepluses.com/api/v3',
     minimax: 'https://api.minimax.io',
+    wavespeed: WAVESPEED_ENDPOINT,
     suno: 'https://api.sunoapi.org'
   },
-  seedreamModelId: 'seedream-5-0-lite',
+  seedreamModelId: 'dola-seedream-5-0-flash-260915',
   seedreamProModelId: 'dola-seedream-5-0-pro-260628',
   seedance25ModelId: '',
   seedanceModelId: '',
   seedanceMiniModelId: '',
-  sunoModelId: 'V5_5',
+  sunoModelId: 'V6',
   customAudioTags: [],
   nsfwEnabled: false,
   nsfwUploadDefault: false,
@@ -260,6 +262,10 @@ async function getConfig() {
     r2: { ...DEFAULT_CONFIG.r2, ...(cfg.r2 || {}) }
   };
   merged.language = normalizeInterfaceLanguage(merged.language);
+  // Seedream 5.0 Lite left BytePlus' catalog (Flash replaces it), and Suno V5.5
+  // is now only kept for compatibility: saved defaults move to the successors.
+  if (/^seedream-5-0-lite/.test(merged.seedreamModelId || '')) merged.seedreamModelId = DEFAULT_CONFIG.seedreamModelId;
+  if (merged.sunoModelId === 'V5_5') merged.sunoModelId = DEFAULT_CONFIG.sunoModelId;
   return merged;
 }
 
@@ -343,7 +349,7 @@ const handleLlmChats = createChatRoutes({ readJson, updateJson, getConfig, readJ
 async function recordCost(entry) {
   let recorded;
   await updateJson('ledger.json', [], (ledger) => {
-    for (const field of ['sirayTaskId', 'nezhagateTaskId']) {
+    for (const field of ['sirayTaskId', 'nezhagateTaskId', 'wavespeedTaskId']) {
       const existing = entry[field] && ledger.find(item => item[field] === entry[field]);
       if (existing) { recorded = existing; return ledger; }
     }
@@ -1094,6 +1100,60 @@ async function runNezhaGateGeneration(req, model, cfg, mediaRefs, sentPrompt, pe
     return entry;
   } finally { nezhagateActiveJobs.delete(id); await audioHost.cleanup(); }
 }
+// MAGI-2 through WaveSpeed. The task id is stored before polling, so a restart only polls again
+// and never resubmits a billed task; WaveSpeed refunds failed tasks on its side.
+const wavespeedActiveJobs = new Set();
+async function runWaveSpeedGeneration(req, model, cfg, mediaRefs, sentPrompt, pending = null) {
+  const id = pending?.id || newId();
+  if (wavespeedActiveJobs.has(id)) throw wavespeedError('wavespeedPending', id);
+  wavespeedActiveJobs.add(id);
+  let job = pending;
+  try {
+    const result = await generateMagi({ apiKey: cfg.keys.wavespeed, endpoint: cfg.endpoints.wavespeed, model, prompt: sentPrompt,
+      mode: req.mode, mediaRefs, aspectRatio: req.aspectRatio, duration: req.duration, audio: req.audio, taskId: pending?.taskId,
+      onTask: async taskId => {
+        job = { id, taskId, createdAt: Date.now(), modelId: model.id, sentPrompt,
+          request: { ...generationSettings('video', req).request, generationRequestId: req.generationRequestId },
+          nsfw: Boolean(cfg.nsfwUploadDefault), clientId: req.wavespeedClientId || '' };
+        await updateJson('wavespeed-tasks.json', [], jobs => [...jobs.filter(item => item.id !== id), job]);
+      },
+      onFailed: async () => updateJson('wavespeed-tasks.json', [], jobs => jobs.map(item => item.id === id ? { ...item, failed: true } : item))
+    });
+    const key = await saveBuffer('video', `wavespeed-magi-${id}.mp4`, result.buffer);
+    const seconds = Number(req.duration) || 0;
+    const cost = videoPrice(await getPricing(), model.id, '1080p') * seconds;
+    const entry = { id, ts: job?.createdAt || Date.now(), type: 'video', modelId: model.id, modelName: model.name,
+      prompt: req.prompt, aspectRatio: req.aspectRatio, resolution: '1080p', duration: seconds,
+      audio: req.audio !== false, avoidMusic: req.avoidMusic !== false, mode: req.mode || 'reference', refs: req.refs || [], refKinds: req.refKinds || [],
+      batch: 1, wavespeedTaskId: result.taskId, outputs: [key], errors: [], cost, costEstimated: true,
+      generationRequestId: req.generationRequestId || null, nsfw: job?.nsfw || false };
+    await updateJson('history.json', [], history => [entry, ...history.filter(item => item.id !== id)].slice(0, 1000));
+    await recordAssetMetadata(entry);
+    await recordCost({ wavespeedTaskId: result.taskId, type: 'video', modelId: model.id, label: `${model.name} · WaveSpeed`,
+      units: seconds, unitLabel: 'segundo(s)', cost });
+    if (pending && /^[a-z0-9]+$/i.test(req.generationRequestId || '')) {
+      const file = `generation-requests/${req.generationRequestId}.json`;
+      const snapshot = await readJson(file, null);
+      if (snapshot) {
+        await writeJson(file, { ...snapshot, status: 'succeeded', outputs: [key], error: '' });
+        await updateJson('generation-requests.json', [], list => list.map(item => item.id === req.generationRequestId ? { ...item, status: 'succeeded', outputs: [key], error: '' } : item));
+      }
+    }
+    await updateJson('wavespeed-tasks.json', [], jobs => jobs.filter(item => item.id !== id));
+    return entry;
+  } finally { wavespeedActiveJobs.delete(id); }
+}
+async function recoverWaveSpeedTasks() {
+  const cfg = await getConfig();
+  if (!cfg.keys.wavespeed) return;
+  for (const job of await readJson('wavespeed-tasks.json', [])) {
+    if (!job.taskId || job.failed || wavespeedActiveJobs.has(job.id)) continue;
+    const model = getVideoModel(job.modelId);
+    if (model?.provider !== 'wavespeed') continue;
+    runWaveSpeedGeneration(job.request, model, cfg, [], job.sentPrompt, job).catch(error => console.warn('WaveSpeed recovery:', error.localizationCode || error.name));
+  }
+}
+
 async function recoverNezhaGateTasks() {
   const cfg = await getConfig();
   if (!cfg.keys.nezhagate) return;
@@ -1132,6 +1192,8 @@ async function runImageGeneration(req) {
   const batch = Math.max(1, Math.min(model.maxBatch || 4, Math.floor(Number(req.batch) || 1)));
   const qwenImage = model.provider === 'qwen' ? normalizeQwenOptions(req.qwenImage) : null;
   const minimaxImage = model.provider === 'minimax' ? normalizeMiniMaxImageOptions(req.minimaxImage) : null;
+  const seedreamImage = model.backgrounds && model.backgrounds.includes(req.seedreamImage?.background)
+    ? { background: req.seedreamImage.background } : null;
   const apiModel = model.configModelKey ? (cfg[model.configModelKey] || model.apiModel) : model.apiModel;
   const openaiEdit = model.provider === 'openai' ? normalizeOpenAIEdit(req.openaiEdit, apiModel, refs.length) : null;
 
@@ -1170,6 +1232,12 @@ async function runImageGeneration(req) {
           resolution: req.resolution, count: batch, options: minimaxImage
         });
       case 'gemini':
+        if (model.geminiApi === 'interactions') {
+          return generateGeminiInteraction({
+            apiKey: cfg.keys.gemini, apiModel, prompt: sentPrompt, preface, refPaths,
+            aspectRatio: req.aspectRatio, resolution: req.resolution
+          });
+        }
         return generateGemini({
           apiKey: cfg.keys.gemini, apiModel, prompt: sentPrompt, preface, refPaths,
           aspectRatio: req.aspectRatio, resolution: req.resolution,
@@ -1179,7 +1247,8 @@ async function runImageGeneration(req) {
         return generateSeedream({
           apiKey: cfg.keys.ark, apiModel, endpoint: cfg.endpoints.ark,
           prompt: sentPrompt, preface, refPaths, aspectRatio: req.aspectRatio, resolution: req.resolution,
-          nativeResolutionLevels: model.nativeResolutionLevels === true
+          nativeResolutionLevels: model.nativeResolutionLevels === true,
+          pixelArea: model.pixelArea || null, background: seedreamImage?.background || ''
         });
       case 'openai':
         return generateOpenAIImage({
@@ -1232,6 +1301,7 @@ async function runImageGeneration(req) {
     batch,
     ...(qwenImage ? { qwenImage } : {}),
     ...(minimaxImage ? { minimaxImage } : {}),
+    ...(seedreamImage ? { seedreamImage } : {}),
     ...(model.provider === 'openai' ? { openaiImage: req.openaiImage || {} } : {}),
     ...(openaiEdit ? { openaiEdit: { mode: openaiEdit.mode } } : {}),
     refs,
@@ -1522,7 +1592,7 @@ async function runVideoGeneration(req) {
   const requestedMode = String(req.mode || 'reference');
   const mode = model.provider === 'omni' && ['reference', 'frames', 'edit', 'extend'].includes(requestedMode)
     ? requestedMode
-    : ['wan', 'siray'].includes(model.provider) && requestedMode === 'first' ? 'first'
+    : ['wan', 'siray', 'wavespeed'].includes(model.provider) && requestedMode === 'first' ? 'first'
     : requestedMode === 'frames' ? 'frames' : 'reference';
   const refLimit = model.refLimits?.[mode] ?? model.maxRefs;
   if (model.provider === 'wan' && (req.refs?.length || 0) > refLimit) throw wanError('wanReferences');
@@ -1561,6 +1631,10 @@ async function runVideoGeneration(req) {
   if (model.provider === 'siray') {
     if ((req.refs || []).length > refLimit) throw sirayError('sirayReferences');
     return runSirayGeneration({ ...req, mode, aspectRatio, resolution, duration, audio: model.alwaysAudio || audio }, model, cfg, mediaRefs, sentPrompt);
+  }
+  if (model.provider === 'wavespeed') {
+    if (!cfg.keys.wavespeed) throw wavespeedError('wavespeedKey');
+    return runWaveSpeedGeneration({ ...req, mode, aspectRatio, resolution, duration, audio: audio !== false }, model, cfg, mediaRefs, sentPrompt);
   }
   if (model.provider === 'nezhagate') {
     if (!cfg.keys.nezhagate) throw nezhagateError('nezhagateKey');
@@ -1680,7 +1754,7 @@ async function runVideoGeneration(req) {
     return entry;
   }
 
-  if (model.id === 'seedance-2-5') {
+  if (model.seedance25) {
     const counts = {
       image: mediaRefs.filter((ref) => ref.kind === 'image').length,
       video: mediaRefs.filter((ref) => ref.kind === 'video').length,
@@ -1689,14 +1763,17 @@ async function runVideoGeneration(req) {
     if (mode === 'frames' && (counts.image !== 2 || counts.video || counts.audio)) {
       throw new Error('Inicio → Fin de Seedance 2.5 necesita exactamente dos imágenes.');
     }
-    if (counts.image > 30 || counts.video > 10 || counts.audio > 10 || mediaRefs.length > 50) {
-      throw new Error('Seedance 2.5 admite 30 imágenes, 10 videos y 10 audios; máximo 50 referencias en total.');
+    const limits = model.mediaLimits;
+    if (counts.image > limits.image || counts.video > limits.video || counts.audio > limits.audio || mediaRefs.length > limits.total) {
+      throw localizedServerError('seedanceModelRefCount',
+        `${model.name} admite ${limits.image} imágenes, ${limits.video} videos y ${limits.audio} audios; máximo ${limits.total} referencias en total.`,
+        { model: model.name, ...limits });
     }
     const ffmpegExecutable = counts.video || counts.audio ? await resolveFfmpegExecutable(cfg.ffmpegPath) : null;
     const inputDurations = await validateSeedance25Media(mediaRefs, ffmpegExecutable);
     const video = await generateSeedance25Video({
       apiKey: cfg.keys.ark,
-      apiModel: cfg.seedance25ModelId || model.apiModel,
+      apiModel: (model.configModelKey && cfg[model.configModelKey]) || model.apiModel,
       endpoint: cfg.endpoints.ark,
       prompt: sentPrompt,
       mediaRefs,
@@ -4980,6 +5057,16 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (p === '/api/generate/wavespeed/status' && req.method === 'GET') {
+      const [jobs, history, cfg, metadata] = await Promise.all([readJson('wavespeed-tasks.json', []), readJson('history.json', []), getConfig(), readJson('asset-metadata.json', {})]);
+      return send(res, 200, {
+        entries: filterNsfwHistory(history, cfg, metadata).filter(entry => entry.wavespeedTaskId).slice(0, 50),
+        jobs: jobs.filter(job => cfg.nsfwEnabled || (!job.nsfw && !(job.request.refs || []).some(key => metadata[key]?.nsfw))).map(job => ({
+          id: job.id, taskId: job.taskId, clientId: job.clientId, modelId: job.modelId, createdAt: job.createdAt,
+          prompt: job.request.prompt, failed: Boolean(job.failed)
+        }))
+      });
+    }
     if (p === '/api/generate/nezhagate/status' && req.method === 'GET') {
       const [jobs, history, cfg, metadata] = await Promise.all([readJson('nezhagate-tasks.json', []), readJson('history.json', []), getConfig(), readJson('asset-metadata.json', {})]);
       return send(res, 200, {
@@ -5210,6 +5297,7 @@ const server = http.createServer(async (req, res) => {
         : service === 'qwen' ? cfg.endpoints.qwen
         : service === 'wan' ? cfg.endpoints.qwen
         : service === 'minimax' ? cfg.endpoints.minimax
+        : service === 'wavespeed' ? cfg.endpoints.wavespeed
           : service === 'suno' ? cfg.endpoints.suno : '');
       const result = await testService({
         service,
@@ -5882,6 +5970,7 @@ async function recoverWanTasks() {
 setInterval(() => recoverWanTasks().catch(error => console.warn('Wan recovery:', error.name)), 60000).unref();
 setInterval(() => recoverSirayTasks().catch(error => console.warn('Siray recovery:', error.name)), 60000).unref();
 setInterval(() => recoverNezhaGateTasks().catch(error => console.warn('NezhaGate recovery:', error.name)), 60000).unref();
+setInterval(() => recoverWaveSpeedTasks().catch(error => console.warn('WaveSpeed recovery:', error.name)), 60000).unref();
 
 server.listen(PORT, () => {
   recoverWanTasks().catch(error => console.warn('Wan recovery:', error.name));

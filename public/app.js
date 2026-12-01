@@ -756,7 +756,7 @@ function renderSirayOptions(model, parent) {
   const values = state.sirayOptions[model.id] || {};
   root.innerHTML = `<details class="qwen-options"><summary>${esc(tr('siray.options'))}</summary><div class="cfg-grid">${Object.entries(model.sirayFields || {}).map(([key, spec]) => {
     if (spec.type === 'boolean') return `<label class="check-row"><input data-siray="${key}" type="checkbox"${(values[key] ?? spec.default) ? ' checked' : ''}> ${esc(tr(`siray.${key}`))}</label>`;
-    if (spec.enum) return `<label>${esc(tr(`siray.${key}`))}<select class="select" data-siray="${key}">${spec.enum.map(value => `<option value="${value}"${value === values[key] ? ' selected' : ''}>${esc(key === 'task_type' ? tr(`siray.${value}`) : value)}</option>`).join('')}</select></label>`;
+    if (spec.enum) return `<label>${esc(tr(`siray.${key}`))}<select class="select" data-siray="${key}">${spec.enum.map(value => `<option value="${value}"${value === values[key] ? ' selected' : ''}>${esc(key === 'task_type' ? tr(`siray.${value}`) : key === 'background' ? tr(`siray.background.${value}`) : value)}</option>`).join('')}</select></label>`;
     return `<label>${esc(tr(`siray.${key}`))}<input type="number" data-siray="${key}" min="${spec.minimum}" max="${spec.maximum}" step="1" value="${esc(values[key] ?? '')}"></label>`;
   }).join('')}</div></details>`;
   const read = () => {
@@ -834,6 +834,18 @@ function syncMinimaxImageOptions(root) {
   root.querySelector('[data-minimax-compression]').hidden = root.querySelector('[data-minimax-image="format"]').value === 'png';
 }
 
+function seedreamImageOptionsMarkup(model, value = {}) {
+  const background = model.backgrounds.includes(value?.background) ? value.background : model.backgrounds[0];
+  return `<details class="qwen-options"><summary>${esc(tr('seedreamImage.options'))}</summary><div class="cfg-grid">
+    <label><span>${esc(tr('seedreamImage.background'))}</span><select class="select" data-seedream-image="background">${model.backgrounds.map((option) => `<option value="${option}"${background === option ? ' selected' : ''}>${esc(tr(`siray.background.${option}`))}</option>`).join('')}</select></label>
+  </div><p class="hint">${esc(tr('seedreamImage.backgroundHint'))}</p></details>`;
+}
+
+function readSeedreamImageOptions(root) {
+  const field = root?.querySelector('[data-seedream-image="background"]');
+  return field ? { background: field.value } : {};
+}
+
 function syncQwenOptions(root) {
   const enabled = root.querySelector('[data-qwen="promptExtend"]').checked;
   root.querySelector('[data-qwen="thinking"]').disabled = !enabled;
@@ -877,6 +889,10 @@ function renderImageControls() {
   minimaxRoot.innerHTML = m.provider === 'minimax' ? minimaxImageOptionsMarkup(state.minimaxImage) : '';
   syncMinimaxImageOptions(minimaxRoot);
   minimaxRoot.oninput = () => { state.minimaxImage = readMinimaxImageOptions(minimaxRoot); syncMinimaxImageOptions(minimaxRoot); };
+  const seedreamRoot = $('#seedreamImageOptions');
+  seedreamRoot.hidden = !m.backgrounds;
+  seedreamRoot.innerHTML = m.backgrounds ? seedreamImageOptionsMarkup(m, state.seedreamImage) : '';
+  seedreamRoot.oninput = () => { state.seedreamImage = readSeedreamImageOptions(seedreamRoot); };
   const batchHint = $('#batchChips').nextElementSibling;
   batchHint.dataset.i18n = m.nativeBatch ? 'qwen.nativeBatch' : 'create.controls.parallel';
   batchHint.textContent = tr(batchHint.dataset.i18n);
@@ -903,7 +919,7 @@ function videoModeAllowsMultimedia(model = currentVideoModel(), mode = state.vid
 function typedVideoReferenceMention(model, kind, number) {
   const type = `${kind[0].toUpperCase()}${kind.slice(1)}`;
   if (model?.provider === 'heygen-scene') return `<${kind === 'image' ? 'Picture' : type} ${number}>`;
-  return model?.id === 'seedance-2-5' || model?.provider === 'nezhagate' ? `@${type}${number}` : `${type} ${number}`;
+  return model?.seedance25 || model?.provider === 'nezhagate' ? `@${type}${number}` : `${type} ${number}`;
 }
 
 function availableVideoDurations(model, mode = state.video.mode) {
@@ -931,7 +947,7 @@ function renderVideoControls() {
   }
   const isH3 = m.provider === 'minimax';
   const isOmni = m.provider === 'omni';
-  const isSeedance25 = m.id === 'seedance-2-5';
+  const isSeedance25 = Boolean(m.seedance25);
   const multimediaRefs = supportsMultimediaVideoRefs(m);
   renderSirayOptions(m, $('#videoControls'));
   state.video.modelId = m.id;
@@ -972,9 +988,11 @@ function renderVideoControls() {
     : isH3 && state.video.mode === 'reference'
     ? tr('create.video.refsH3')
     : isSeedance25 && state.video.mode === 'reference'
-    ? tr('create.video.refsSeedance25')
+    ? tr('create.video.refsSeedanceModel', { total: m.mediaLimits.total })
     : m.provider === 'nezhagate'
     ? tr('nezhagate.refsHint')
+    : m.provider === 'wavespeed'
+    ? tr(state.video.mode === 'first' ? 'magi.firstHint' : state.video.mode === 'frames' ? 'magi.framesHint' : 'magi.refsHint')
     : isOmni && state.video.mode === 'reference'
     ? tr('create.video.refsOmni')
     : isOmni && state.video.mode === 'edit'
@@ -1626,7 +1644,7 @@ async function generate() {
   const isHeyGen = isVideo && model?.provider === 'heygen';
   const isH3 = isVideo && model?.provider === 'minimax';
   const isOmni = isVideo && model?.provider === 'omni';
-  const isSeedance25 = isVideo && model?.id === 'seedance-2-5';
+  const isSeedance25 = isVideo && Boolean(model?.seedance25);
   if (isImage && model?.openaiLatest && state.refs.length && ['svg', 'gif'].includes(readOpenaiOptions($('#openaiImageOptions')).format)) {
     return toast(tr('errors.openaiFormatNoReferences'), 'err');
   }
@@ -1648,6 +1666,12 @@ async function generate() {
     if (counts.image > 10 || counts.video > 5 || counts.audio > 5) return toast(tr('errors.wanReferences'), 'err');
     if (state.video.mode !== 'reference' && (counts.video || counts.audio || counts.image !== (state.video.mode === 'first' ? 1 : 2))) return toast(tr('errors.wanFrames'), 'err');
   }
+  if (isVideo && model?.provider === 'wavespeed') {
+    if (!state.config?.keys?.wavespeed) return toast(tr('errors.wavespeedKey'), 'err');
+    const counts = state.refs.reduce((n, ref) => (n[referenceKind(ref)]++, n), { image: 0, video: 0, audio: 0 });
+    if (counts.image > 10 || counts.video > 5 || counts.audio > 5) return toast(tr('errors.wavespeedReferences'), 'err');
+    if (state.video.mode !== 'reference' && (counts.video || counts.audio || counts.image !== (state.video.mode === 'first' ? 1 : 2))) return toast(tr('errors.wavespeedFrames'), 'err');
+  }
   if (isVideo && model?.provider === 'heygen-scene' && !state.config?.keys?.heygen) return toast(tr('create.validation.heygenKey'),'err');
   if (isH3 && !state.config?.keys?.minimax) return toast(tr('create.validation.minimaxKey'), 'err');
   if (model?.provider === 'siray' && !state.config?.keys?.siray) return toast(tr('errors.sirayKey'), 'err');
@@ -1668,7 +1692,10 @@ async function generate() {
       return out;
     }, { image: 0, video: 0, audio: 0 });
     if (state.video.mode === 'frames' && (counts.video || counts.audio)) return toast(tr('create.validation.framesImages'), 'err');
-    if (counts.image > 30 || counts.video > 10 || counts.audio > 10 || state.refs.length > 50) return toast(tr('create.validation.seedanceLimits'), 'err');
+    const limits = model.mediaLimits;
+    if (counts.image > limits.image || counts.video > limits.video || counts.audio > limits.audio || state.refs.length > limits.total) {
+      return toast(tr('create.validation.seedanceModelLimits', { model: model.name, ...limits }), 'err');
+    }
   }
   if (isOmni) {
     const counts = state.refs.reduce((out, ref) => {
@@ -1714,7 +1741,8 @@ async function generate() {
       sirayOptions: model.provider === 'siray' ? state.sirayOptions?.[model.id] || {} : undefined,
       refs: state.refs.map((r) => r.key), labeledRefs,
       ...(model.openaiExtended ? { openaiImage: readOpenaiOptions($('#openaiImageOptions')) } : {}), ...(model.provider === 'qwen' ? { qwenImage: readQwenOptions($('#qwenImageOptions')) } : {}),
-      ...(model.provider === 'minimax' ? { minimaxImage: readMinimaxImageOptions($('#minimaxImageOptions')) } : {})
+      ...(model.provider === 'minimax' ? { minimaxImage: readMinimaxImageOptions($('#minimaxImageOptions')) } : {}),
+      ...(model.backgrounds ? { seedreamImage: readSeedreamImageOptions($('#seedreamImageOptions')) } : {})
     } : isVideo ? {
       modelId: state.video.modelId, prompt, mode: state.video.mode,
       heygenSceneOptions: model.provider === 'heygen-scene' ? state.video.heygenSceneOptions || {} : undefined,
@@ -1752,6 +1780,7 @@ async function generate() {
   if (isVideo && model?.provider === 'wan') job.body.wanClientId = job.id;
   if (model?.provider === 'siray') job.body.sirayClientId = job.id;
   if (model?.provider === 'nezhagate') job.body.nezhagateClientId = job.id;
+  if (model?.provider === 'wavespeed') job.body.wavespeedClientId = job.id;
   if (isComfy && state.comfyui.loop) { job.comfyLoop = true; job.loopPrompt = prompt; }
   state.generationJobs.unshift(job);
   renderGenerationQueue();
@@ -1889,6 +1918,39 @@ async function syncNezhaGateGenerationJobs() {
   finally { nezhagateSyncBusy = false; }
 }
 
+// MAGI-2 jobs that finished while the request was cut (reload or restart) show up from the server.
+let wavespeedSyncBusy = false;
+async function syncWaveSpeedGenerationJobs() {
+  if (wavespeedSyncBusy || document.hidden || !state.config?.keys?.wavespeed) return;
+  wavespeedSyncBusy = true;
+  try {
+    const result = await api('/api/generate/wavespeed/status', { task: false });
+    for (const pending of result.jobs || []) {
+      const model = state.videoModels.find(item => item.id === pending.modelId);
+      if (model?.provider !== 'wavespeed') continue;
+      let job = state.generationJobs.find(item => item.wavespeedTaskId === pending.taskId || item.id === pending.clientId);
+      if (!job && pending.failed) continue;
+      if (!job) {
+        job = { id: 'wavespeed-' + pending.id, recoveredWaveSpeed: true, mode: 'video',
+          label: model.name, prompt: pending.prompt, startedAt: pending.createdAt, status: 'running' };
+        state.generationJobs.unshift(job);
+      }
+      job.wavespeedTaskId = pending.taskId;
+      if (job.recoveredWaveSpeed && pending.failed) { job.status = 'error'; job.error = tr('errors.wavespeedFailed', { detail: pending.taskId }); }
+    }
+    let changed = false;
+    for (const entry of result.entries || []) {
+      const job = state.generationJobs.find(item => item.wavespeedTaskId === entry.wavespeedTaskId);
+      if (job && !job.recoveredWaveSpeed) continue;
+      if (job) { job.status = 'done'; job.entry = entry; job.error = ''; }
+      if (!state.history.some(item => item.id === entry.id)) { state.history.unshift(entry); changed = true; }
+    }
+    if (changed) { state.history.sort((a, b) => b.ts - a.ts); renderHistory(); }
+    renderGenerationQueue();
+  } catch { /* Read-only retry; never resubmit a generation. */ }
+  finally { wavespeedSyncBusy = false; }
+}
+
 function pumpGenerationQueue() {
   while (state.activeGenerations < 3) {
     const job = [...state.generationJobs].reverse().find((item) => item.status === 'queued');
@@ -1960,15 +2022,50 @@ function renderGenerationQueue() {
         ${job.progress?.total ? `<div class="job-progress-bar"><div style="width:${Math.min(100, Math.round(job.progress.current / job.progress.total * 100))}%"></div></div>` : ''}
         <div class="job-prompt ${job.status === 'error' ? 'job-error' : ''}">${esc(job.error ? i18n.errorMessage(job.error) : job.prompt)}</div>
       </div>
-      <div class="job-actions">${job.body && ['image', 'video', 'audio', 'music', 'comfyui'].includes((job.path || '').split('/').pop()) ? `<button class="mini-btn" data-job-act="restore">${esc(tr('recovery.restore'))}</button>` : ''}${job.entry ? `<button class="mini-btn" data-job-act="view">${esc(tr('create.queue.view'))}</button>` : ''}${['done','error'].includes(job.status) ? '<button class="icon-btn" data-job-act="dismiss">×</button>' : ''}</div>
+      <div class="job-actions">${job.status === 'error' && job.error ? `<button class="mini-btn" data-job-act="error">${esc(tr('create.queue.errorDetails'))}</button>` : ''}${job.body &&['image', 'video', 'audio', 'music', 'comfyui'].includes((job.path || '').split('/').pop()) ? `<button class="mini-btn" data-job-act="restore">${esc(tr('recovery.restore'))}</button>` : ''}${job.entry ? `<button class="mini-btn" data-job-act="view">${esc(tr('create.queue.view'))}</button>` : ''}${['done','error'].includes(job.status) ? '<button class="icon-btn" data-job-act="dismiss">×</button>' : ''}</div>
     </div>`).join('');
   box.querySelectorAll('[data-job]').forEach((row) => row.querySelectorAll('[data-job-act]').forEach((button) => button.addEventListener('click', () => {
     const job = state.generationJobs.find((item) => item.id === row.dataset.job);
+    if (button.dataset.jobAct === 'error' && job?.error) openErrorDetail(job.label, i18n.errorMessage(job.error) || String(job.error));
     if (button.dataset.jobAct === 'view' && job?.entry) showEntry(job.entry);
     if (button.dataset.jobAct === 'restore' && job?.body) restoreGenerationSettings({ kind: job.path.split('/').pop(), request: job.body }).catch(error => toast(error.message, 'err'));
     if (button.dataset.jobAct === 'dismiss') { state.generationJobs = state.generationJobs.filter((item) => item.id !== row.dataset.job); renderGenerationQueue(); }
   })));
 }
+
+// The queue row cuts long errors with an ellipsis; this shows the whole text, with clickable links.
+function linkifiedText(text) {
+  return String(text).split(/(https?:\/\/[^\s"'<>]+)/g).map((part, index) => {
+    if (index % 2 === 0) return esc(part);
+    const url = part.replace(/[.,;:)\]]+$/, '');
+    return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>${esc(part.slice(url.length))}`;
+  }).join('');
+}
+
+function openErrorDetail(label, message) {
+  $('#errorDetailLabel').textContent = label || '';
+  $('#errorDetailText').innerHTML = linkifiedText(message);
+  $('#errorDetailModal').dataset.message = message;
+  $('#errorDetailModal').hidden = false;
+  $('#errorDetailClose').focus();
+}
+
+function closeErrorDetail() { $('#errorDetailModal').hidden = true; }
+$('#errorDetailClose').addEventListener('click', closeErrorDetail);
+$('#errorDetailDone').addEventListener('click', closeErrorDetail);
+$('#errorDetailModal').addEventListener('click', (event) => { if (event.target.id === 'errorDetailModal') closeErrorDetail(); });
+$('#errorDetailModal').addEventListener('keydown', (event) => { if (event.key === 'Escape') closeErrorDetail(); });
+$('#errorDetailCopy').addEventListener('click', async () => {
+  const text = $('#errorDetailModal').dataset.message || '';
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text; area.style.position = 'fixed'; area.style.opacity = '0';
+    document.body.appendChild(area); area.select(); document.execCommand('copy'); area.remove();
+  }
+  toast(tr('create.queue.errorCopied'));
+});
 
 $('#btnGenerate').addEventListener('click', generate);
 promptBox.addEventListener('keydown', (e) => {
@@ -2235,7 +2332,7 @@ async function regenerate(entry) {
     state.aspectRatio = entry.aspectRatio;
     state.resolution = entry.resolution;
     state.batch = entry.batch || 1;
-    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {};
+    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {}; state.seedreamImage = entry.seedreamImage || {};
     state.video.h3ContextIr = entry.h3ContextIr === true;
     state.video.heygenSceneOptions = entry.heygenSceneOptions || {};
     state.refs = (entry.refs || []).map((k, index) => ({ key: k, fromChar: false, kind: entry.refKinds?.[index] }));
@@ -2353,7 +2450,7 @@ function editEntry(entry) {
     state.aspectRatio = entry.aspectRatio;
     state.resolution = entry.resolution;
     state.batch = entry.batch || 1;
-    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {};
+    state.qwenImage = entry.qwenImage || {}; state.openaiImage = entry.openaiImage || {}; state.minimaxImage = entry.minimaxImage || {}; state.seedreamImage = entry.seedreamImage || {};
     state.refs = (entry.refs || []).map((k) => ({ key: k, fromChar: false }));
     renderImageControls();
   }
@@ -2775,7 +2872,7 @@ async function setPickerTab(src) {
   if (src === 'audio' && !multimedia) src = 'upload';
   if (src === 'video' && !(multimedia || loraMedia)) src = 'upload';
   state.pickerTab = src;
-  $('#pickerCharactersActive').hidden = src !== 'characters';
+  $('#pickerCharactersActive').hidden = src !== 'characters' || Boolean(pinnedWorkspace());
   $$('#pickerTabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.src === src));
   const body = $('#pickerBody');
 
@@ -3005,10 +3102,10 @@ function renderPickerCharacters() {
     .filter(item => !item.archived).flatMap(item => item.characterIds || []));
   renderEntityPicker({
     idKey: 'pickerCharacterId', variantKey: 'pickerVariantId', icon: 'user',
-    items: () => state.characters.filter(c => !c.retired && (!state.pickerCharactersActive || activeIds.has(c.id))), cover: firstPhoto, groups: entityVariantGroups,
+    items: () => pinnedScope('character', state.characters).filter(c => !c.retired && (pinnedWorkspace() || !state.pickerCharactersActive || activeIds.has(c.id))), cover: firstPhoto, groups: entityVariantGroups,
     label: (c) => `${c.name}${(c.variants || []).length ? ` · ${tr('picker.versions', { count: 1 + c.variants.length })}` : ''}`,
     title: (c) => c.name, photoLabel: (c, g) => `${c.name} · ${g.name}`,
-    backLabel: tr('picker.characters'), empty: tr('picker.noCharacters'),
+    backLabel: tr('picker.characters'), empty: esc(pinnedEmptyText('character', tr('picker.noCharacters'))),
     emptyPhotos: tr('picker.noVersionPhotos'), render: renderPickerCharacters
   });
 }
@@ -3016,10 +3113,10 @@ function renderPickerCharacters() {
 function renderPickerElements() {
   renderEntityPicker({
     idKey: 'pickerElementId', variantKey: 'pickerElementVariantId', icon: 'globe',
-    items: () => state.elements, cover: firstPhoto, groups: entityVariantGroups,
+    items: () => pinnedScope('element', state.elements), cover: firstPhoto, groups: entityVariantGroups,
     label: (el) => `${el.name} · ${ELEMENT_KIND_LABEL[el.kind] || ''}${(el.variants || []).length ? ` · ${tr('picker.versions', { count: 1 + el.variants.length })}` : ''}`,
     title: (el) => el.name, photoLabel: (el, g) => `${el.name} · ${g.name}`,
-    backLabel: tr('picker.elements'), empty: tr('picker.noElements'),
+    backLabel: tr('picker.elements'), empty: esc(pinnedEmptyText('element', tr('picker.noElements'))),
     emptyPhotos: tr('picker.noVersionPhotos'), render: renderPickerElements
   });
 }
@@ -3146,7 +3243,7 @@ async function uploadFiles(files, asRefs) {
       if (multimedia) {
         // ModelArk limita a 64 MB el cuerpo completo; reservamos margen para
         // el crecimiento de base64, el prompt y las demás referencias.
-        const sizeLimitMb = currentVideoModel()?.id === 'seedance-2-5'
+        const sizeLimitMb = currentVideoModel()?.seedance25
           ? { image: 30, video: 45, audio: 15 }[kind]
           : { image: 30, video: 50, audio: 15 }[kind];
         if (f.size > sizeLimitMb * 1024 * 1024) {
@@ -3424,10 +3521,11 @@ function renderAssetFilterOptions() {
   const charSel = $('#assetFilterCharacter');
   const seriesSel = $('#assetFilterSeries');
   const projectSel = $('#assetFilterProject');
-  charSel.innerHTML = `<option value="">${esc(tr('common.allMasculine'))}</option>` + state.characters.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const characters = pinnedScope('character', state.characters);
+  charSel.innerHTML = `<option value="">${esc(tr('common.allMasculine'))}</option>` + characters.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   seriesSel.innerHTML = `<option value="">${esc(tr('common.allFeminine'))}</option>` + state.series.map((s) => `<option value="${s.id}">${esc(s.title)}${s.archived ? ' · ' + esc(tr('series.finished')) : ''}</option>`).join('');
   projectSel.innerHTML = `<option value="">${esc(tr('common.allMasculine'))}</option>` + state.workspaceProjects.map((project) => `<option value="${project.id}">${esc(workspaceProjectDisplayName(project))}</option>`).join('');
-  charSel.value = state.characters.some((c) => c.id === state.assetFilterCharacterId) ? state.assetFilterCharacterId : '';
+  charSel.value = characters.some((c) => c.id === state.assetFilterCharacterId) ? state.assetFilterCharacterId : '';
   seriesSel.value = state.series.some((s) => s.id === state.assetFilterSeriesId) ? state.assetFilterSeriesId : '';
   projectSel.value = state.workspaceProjects.some((project) => project.id === state.assetFilterProjectId) ? state.assetFilterProjectId : '';
   state.assetFilterCharacterId = charSel.value;
@@ -5534,13 +5632,18 @@ function resetAssociationNewVariant() {
 
 async function associateAsset(key) {
   if (assetAssociationBusy) return toast(tr('characters.assetPicker.saving'), 'err');
-  if (!state.characters.length && !state.elements.length) return toast(tr('assets.associate.createDestinationFirst'), 'err');
-  state.pendingAssociationKey = key;
-  closeLightbox();
   const existingChar = state.assetLinks.find((link) => link.key === key);
   const existingEl = state.elementLinks.find((link) => link.key === key);
-  const preferElement = (existingEl && !existingChar) || !state.characters.length;
-  $('#associateTargetType').value = preferElement && state.elements.length ? 'element' : 'character';
+  const characters = pinnedScope('character', state.characters, existingChar?.characterId);
+  const elements = pinnedScope('element', state.elements, existingEl?.elementId);
+  if (!characters.length && !elements.length) {
+    const pinned = pinnedWorkspace();
+    return toast(pinned ? tr('pin.noOwners', { name: pinned.label }) : tr('assets.associate.createDestinationFirst'), 'err');
+  }
+  state.pendingAssociationKey = key;
+  closeLightbox();
+  const preferElement = (existingEl && !existingChar) || !characters.length;
+  $('#associateTargetType').value = preferElement && elements.length ? 'element' : 'character';
   const existing = $('#associateTargetType').value === 'element' ? existingEl : existingChar;
   resetAssociationNewVariant();
   renderAssociationOwners(existing ? (existing.characterId || existing.elementId) : '', existing?.variantId || '');
@@ -5556,8 +5659,8 @@ function renderAssociationOwners(ownerId = '', variantId = '') {
   $('#associateCharactersActive').hidden = isElement;
   const activeIds = new Set([...state.series, ...state.workspaceProjects]
     .filter(item => !item.archived).flatMap(item => item.characterIds || []));
-  const list = isElement ? state.elements : state.characters.filter(character =>
-    !associateCharactersActive || (!character.retired && activeIds.has(character.id)));
+  const list = isElement ? pinnedScope('element', state.elements, ownerId) : pinnedScope('character', state.characters, ownerId).filter(character =>
+    character.id === ownerId || !associateCharactersActive || (!character.retired && activeIds.has(character.id)));
   const select = $('#associateCharacter');
   select.innerHTML = list.map((c) => `<option value="${c.id}">${esc(c.name)}${isElement ? ` (${ELEMENT_KIND_LABEL[c.kind] || ''})` : ''}</option>`).join('');
   if (ownerId && list.some((c) => c.id === ownerId)) select.value = ownerId;
@@ -5774,14 +5877,22 @@ function bindLinkedCharacterButtons(root) {
   }));
 }
 
+// Count shown on the collapsed "Characters" header of the project and series editors.
+function renderCharacterSectionCount(selector, selectedIds) {
+  const count = (state.characters || []).filter((character) => contentIsVisible(character) && selectedIds.has(character.id)).length;
+  $(selector).textContent = trn('projects.charactersSelected', count);
+}
+
 function renderProjectCharacterChoices() {
   const characters = (state.characters || []).filter(contentIsVisible);
+  renderCharacterSectionCount('#projectCharactersCount', new Set(state.projectDraftCharacterIds));
   $('#projectCharacterChoices').innerHTML = characters.map((character) => `<div class="project-character-row"><label class="check-row project-character-choice"><input type="checkbox" data-project-character="${esc(character.id)}"${state.projectDraftCharacterIds.includes(character.id) ? ' checked' : ''}>${character.photos?.[0] ? `<img src="${fileUrl(character.photos[0])}" alt="" loading="lazy">` : IC('user')}<span>${esc(character.name)}</span>${nsfwBadgeHtml(character)}</label><button type="button" class="mini-btn" data-open-linked-character="${esc(character.id)}">${IC('eye')} ${esc(tr('characters.viewProfile'))}</button></div>`).join('') || `<p class="hint">${esc(tr('characters.empty'))}</p>`;
   bindLinkedCharacterButtons($('#projectCharacterChoices'));
   $$('#projectCharacterChoices [data-project-character]').forEach((input) => input.addEventListener('change', () => {
     state.projectDraftCharacterIds = input.checked
       ? [...new Set([...state.projectDraftCharacterIds, input.dataset.projectCharacter])]
       : state.projectDraftCharacterIds.filter((id) => id !== input.dataset.projectCharacter);
+    renderCharacterSectionCount('#projectCharactersCount', new Set(state.projectDraftCharacterIds));
   }));
 }
 
@@ -5823,6 +5934,7 @@ function renderProjects() {
         ${workspacePinButtonHtml('project', project)}
         <button class="mini-btn" data-project-action="edit">${IC('edit')} ${esc(tr('common.edit'))}</button>
         <button class="mini-btn" data-project-action="assets">${IC('image')} ${esc(tr('projects.assets'))}${project.assetKeys?.length ? ` (${project.assetKeys.length})` : ''}</button>
+        ${workspacePromptsButtonHtml(project, 'data-project-action')}
         <button class="mini-btn" data-project-action="archive">${IC(project.archived ? 'refresh' : 'folder')} ${esc(tr(project.archived ? 'projects.reopen' : 'projects.close'))}</button>
         <button class="mini-btn danger" data-project-action="delete" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
       </div>`;
@@ -5836,6 +5948,7 @@ function renderProjects() {
     }));
     card.querySelector('[data-project-action="edit"]').addEventListener('click', () => openProjectModal(project.id));
     card.querySelector('[data-project-action="assets"]').addEventListener('click', () => openProjectAssets(project.id));
+    card.querySelector('[data-project-action="prompts"]').addEventListener('click', () => openWorkspacePrompts('project', project.id));
     card.querySelector('[data-project-action="archive"]').addEventListener('click', async (event) => {
       const archived = !project.archived;
       if (archived && !confirm(tr('projects.archiveConfirm', { name: project.name }))) return;
@@ -6024,6 +6137,7 @@ function openProjectModal(id = null) {
   state.projectDraftTasks = cloneProjectTasks(project?.tasks || []);
   state.projectDraftAssetKeys = [...(project?.assetKeys || [])];
   state.projectDraftCharacterIds = [...(project?.characterIds || [])];
+  $('#projectCharactersSection').open = false;
   renderProjectCharacterChoices();
   state.projectAssetPicker = { page: 0, items: null };
   $('#projectAssetPicker').hidden = true;
@@ -6212,6 +6326,7 @@ function renderSeries() {
         <button class="mini-btn" data-act="profile">${IC('eye')} ${esc(tr('characters.viewProfile'))}</button>
         <button class="mini-btn" data-act="scripts">${IC('clapper')} ${esc(tr('series.scripts'))}${state.scripts.filter((sc) => sc.seriesId === s.id).length ? ` (${state.scripts.filter((sc) => sc.seriesId === s.id).length})` : ''}</button>
         <button class="mini-btn" data-act="assets">${IC('image')} Assets${assetCount ? ` (${assetCount})` : ''}</button>
+        ${workspacePromptsButtonHtml(s, 'data-act')}
         <button class="mini-btn danger" data-act="del" title="${esc(tr('common.delete'))}">${IC('trash')}</button>
       </div>`;
     bindLinkedCharacterButtons(card);
@@ -6219,6 +6334,7 @@ function renderSeries() {
     card.querySelectorAll('[data-act]').forEach((b) => {
       b.addEventListener('click', async () => {
         const act = b.dataset.act;
+        if (act === 'prompts') return openWorkspacePrompts('series', s.id);
         if (act === 'finish') {
           if (!s.archived && !confirm(tr('series.finishConfirm', { title:s.title }))) return;
           b.disabled = true;
@@ -6300,6 +6416,7 @@ function renderSeriesCharacterChips() {
   sortEntities();
   const wrap = $('#seriesCharacterChips');
   const visibleCharacters = state.characters.filter(contentIsVisible);
+  renderCharacterSectionCount('#seriesCharactersCount', state.seriesDraftCharacterIds);
   if (!visibleCharacters.length) {
     wrap.innerHTML = `<span class="hint">${esc(tr('series.noCreatedCharacters'))}</span>`;
     return;
@@ -6348,6 +6465,7 @@ function openSeriesModal(id = null) {
   const s = id ? state.series.find((x) => x.id === id) : null;
   state.editingSeriesId = s ? s.id : null;
   state.seriesDraftCharacterIds = new Set(s?.characterIds || []);
+  $('#seriesCharactersSection').open = false;
   $('#seriesModalTitle').textContent = s ? tr('series.editTitle') : tr('series.new');
   $('#seriesTitle').value = s?.title || '';
   $('#seriesDescription').value = s?.description || '';
@@ -6642,7 +6760,7 @@ function renderScriptCast() {
     <div class="script-cast-row" data-i="${i}">
       <label>${esc(tr('assets.filters.character'))}<select class="select" data-f="characterId">
         <option value="">${esc(tr('scripts.editor.unlinked'))}</option>
-        ${state.characters.map((c) => `<option value="${c.id}"${c.id === ch.characterId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
+        ${pinnedScope('character', state.characters, ch.characterId).map((c) => `<option value="${c.id}"${c.id === ch.characterId ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}
       </select></label>
       <label>${esc(tr('scripts.editor.scriptName'))}<input data-f="name" maxlength="80" value="${esc(ch.name)}" placeholder="VALENTINA"></label>
       <label>${esc(tr('scripts.editor.role'))}<input data-f="role" maxlength="160" value="${esc(ch.role || '')}" placeholder="${esc(tr('scripts.editor.rolePlaceholder'))}"></label>
@@ -7391,8 +7509,11 @@ $('#characterImportInput').addEventListener('change', async (e) => {
     const dataUrl = await readFileAsDataUrl(file);
     const created = await api('/api/characters/import', { method: 'POST', body: { zipBase64: dataUrl.split(',')[1] } });
     if (created.importSkipped) { toast(tr(created.hidden ? 'transfer.hidden' : 'transfer.duplicate')); return; }
-    state.characters = [created, ...state.characters.filter(item => item.id !== created.id)]; renderCharacters();
-    toast(tr('characters.imported', { name: created.name, photos: created.photos.length, variants: created.variants.length }));
+    state.characters = [created, ...state.characters.filter(item => item.id !== created.id)];
+    const pinned = await joinPinnedAfterCreate('character', created.id);
+    renderCharacters();
+    toast(tr('characters.imported', { name: created.name, photos: created.photos.length, variants: created.variants.length })
+      + (pinned ? ` · ${tr('pin.ownerAssigned', { owner: created.name, name: pinned.label })}` : ''));
   } catch (err) { toast(tr('characters.importFailed', { error: err.message }), 'err'); }
 });
 $('#charModalClose').addEventListener('click', () => {
@@ -8721,6 +8842,7 @@ function fillConfigForm() {
   f.key_gemini.value = c.keys.gemini || '';
   f.key_googleTranslate.value = c.keys.googleTranslate || '';
   f.key_ark.value = c.keys.ark || '';
+  f.key_wavespeed.value = c.keys.wavespeed || '';
   f.key_qwen.value = c.keys.qwen || '';
   f.key_siray.value = c.keys.siray || '';
   f.key_nezhagate.value = c.keys.nezhagate || '';
@@ -8745,8 +8867,9 @@ function fillConfigForm() {
   f.seedance25ModelId.value = c.seedance25ModelId || '';
   f.seedanceModelId.value = c.seedanceModelId || '';
   f.seedanceMiniModelId.value = c.seedanceMiniModelId || '';
-  f.sunoModelId.value = c.sunoModelId || 'V5_5';
+  f.sunoModelId.value = c.sunoModelId || 'V6';
   f.endpoint_ark.value = c.endpoints.ark || '';
+  f.endpoint_wavespeed.value = c.endpoints.wavespeed || '';
   f.endpoint_qwen.value = c.endpoints.qwen || '';
   f.endpoint_suno.value = c.endpoints.suno || '';
   f.endpoint_minimax.value = c.endpoints.minimax || '';
@@ -8825,6 +8948,7 @@ $$('.test-btn').forEach((btn) => {
         body.endpoint = f.endpoint_ark.value.trim();
         body.seedreamModelId = f.seedreamModelId.value.trim();
       }
+      if (service === 'wavespeed') body.endpoint = f.endpoint_wavespeed.value.trim();
       if (['qwen', 'wan'].includes(service)) body.endpoint = f.endpoint_qwen.value.trim();
       if (service === 'suno') body.endpoint = f.endpoint_suno.value.trim();
       if (service === 'minimax') body.endpoint = f.endpoint_minimax.value.trim();
@@ -8887,6 +9011,7 @@ $('#configForm').addEventListener('submit', async (e) => {
           gemini: f.key_gemini.value.trim(),
           googleTranslate: f.key_googleTranslate.value.trim(),
           ark: f.key_ark.value.trim(),
+          wavespeed: f.key_wavespeed.value.trim(),
           qwen: f.key_qwen.value.trim(),
           siray: f.key_siray.value.trim(),
           nezhagate: f.key_nezhagate.value.trim(),
@@ -8910,6 +9035,7 @@ $('#configForm').addEventListener('submit', async (e) => {
         },
         endpoints: {
           ark: f.endpoint_ark.value.trim(),
+          wavespeed: f.endpoint_wavespeed.value.trim(),
           qwen: f.endpoint_qwen.value.trim(),
           suno: f.endpoint_suno.value.trim(),
           minimax: f.endpoint_minimax.value.trim()
@@ -8919,7 +9045,7 @@ $('#configForm').addEventListener('submit', async (e) => {
         seedance25ModelId: f.seedance25ModelId.value.trim(),
         seedanceModelId: f.seedanceModelId.value.trim(),
         seedanceMiniModelId: f.seedanceMiniModelId.value.trim(),
-        sunoModelId: f.sunoModelId.value.trim() || 'V5_5',
+        sunoModelId: f.sunoModelId.value.trim() || 'V6',
         poserPrompt: f.poserPrompt.value.trim(),
         photoshopPath: f.photoshopPath.value.trim(),
         ffmpegPath: f.ffmpegPath.value.trim(),
@@ -9009,6 +9135,8 @@ async function init() {
   setInterval(syncSirayGenerationJobs, 10000);
   syncNezhaGateGenerationJobs();
   setInterval(syncNezhaGateGenerationJobs, 10000);
+  syncWaveSpeedGenerationJobs();
+  setInterval(syncWaveSpeedGenerationJobs, 10000);
 
   // deep-links: #audio, #assets, #characters, #series, #subtitler, #prompts, #vocabulary, #costs, #config
   const h = location.hash.slice(1);

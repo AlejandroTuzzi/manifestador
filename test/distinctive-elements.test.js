@@ -31,7 +31,7 @@ function setupClient() {
     return nodes.get(id);
   };
   const state = { mode: 'image', config: {}, refs: [], characters: [{ id: 'char1', name: 'Observer', variants: [{ id: 'var1', name: 'Suit', distinctiveElements: [structuredClone(detail)] }] }] };
-  const context = vm.createContext({ state, $: node, $$: () => [], tr: (key) => key, contentIsVisible: (item) => state.config.nsfwEnabled || !item?.nsfw,
+  const context = vm.createContext({ state, $: node, $$: () => [], tr: (key) => key, contentIsVisible: (item) => state.config.nsfwEnabled || !item?.nsfw, pinnedScope: (entity, list) => list,
     activeRefLimit: () => 3, addRef: (key) => { if (state.refs.length >= 3) return false; state.refs.push({ key }); return true; },
     insertAtCursor: (text) => { const box = node('#promptBox'); box.value = box.value.slice(0, box.selectionStart) + text + box.value.slice(box.selectionEnd); },
     toast: (message) => messages.push(message), api: async (url, options) => { requests.push({ url, options }); return state.characters[0]; },

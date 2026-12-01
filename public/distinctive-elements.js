@@ -129,7 +129,7 @@ $('#distinctiveEditorForm').addEventListener('submit', async (event) => {
 });
 
 function distinctiveChoices() {
-  return state.characters.flatMap((character) => (character.variants || []).flatMap((variant) =>
+  return pinnedScope('character', state.characters).flatMap((character) => (character.variants || []).flatMap((variant) =>
     visibleDistinctiveElements(character, variant).map((item) => ({ character, variant, item }))));
 }
 

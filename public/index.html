@@ -216,6 +216,7 @@
         </div>
         <div id="qwenImageOptions" hidden></div>
         <div id="minimaxImageOptions" hidden></div>
+        <div id="seedreamImageOptions" hidden></div>
         <div id="openaiImageOptions" hidden></div>
         <div id="modelNote" class="model-note"></div>
       </div>
@@ -906,6 +907,10 @@
             <span class="test-result" data-result="qwen" role="status" aria-live="polite"></span>
             <span class="hint" data-i18n="qwen.keyHint"></span>
           </label>
+          <label>WaveSpeed (MAGI-2)
+          <span class="key-row"><input type="password" name="key_wavespeed" autocomplete="off" data-i18n-placeholder="config.placeholders.wavespeedKey"><button type="button" class="icon-btn key-visibility-btn" data-password-toggle data-i18n-aria-label="config.showKey" data-i18n-title="config.showKey"><svg class="ic"><use href="#i-eye"/></svg></button><button type="button" class="tool-btn test-btn" data-service="wavespeed" data-i18n="config.test">Probar</button></span>
+            <span class="test-result" data-result="wavespeed" role="status" aria-live="polite"></span>
+          </label>
           <label>Venice
             <span class="key-row"><input type="password" name="key_venice" autocomplete="off"><button type="button" class="icon-btn key-visibility-btn" data-password-toggle data-i18n-aria-label="config.showKey" data-i18n-title="config.showKey"><svg class="ic"><use href="#i-eye"/></svg></button><button type="button" class="tool-btn" id="veniceTest" data-i18n="config.test"></button></span>
           </label>
@@ -1036,15 +1041,16 @@
         <h3 data-i18n="config.advanced.title">Avanzado</h3>
         <div class="cfg-grid">
           <label><span data-i18n="config.advanced.seedreamProId">ID de Seedream 5.0 Pro</span> <input type="text" name="seedreamProModelId" placeholder="dola-seedream-5-0-pro-260628"></label>
-          <label><span data-i18n="config.advanced.seedreamLiteId">ID de Seedream 5.0 Lite</span> <input type="text" name="seedreamModelId"></label>
+          <label><span data-i18n="config.advanced.seedreamLiteId">ID de Seedream 5.0 Flash</span> <input type="text" name="seedreamModelId" placeholder="dola-seedream-5-0-flash-260915"></label>
           <label><span data-i18n="config.advanced.seedance25Id">ID de modelo Seedance 2.5</span> <input type="text" name="seedance25ModelId" placeholder="dreamina-seedance-2-5-260628"></label>
           <label><span data-i18n="config.advanced.seedance20Id">ID de modelo Seedance 2.0</span> <input type="text" name="seedanceModelId" placeholder="dreamina-seedance-2-0"></label>
           <label><span data-i18n="config.advanced.seedanceMiniId">ID de modelo Seedance 2.0 Mini</span> <input type="text" name="seedanceMiniModelId" placeholder="dreamina-seedance-2-0-mini-260615"></label>
           <label>Endpoint Ark <input type="text" name="endpoint_ark"></label>
           <label><span data-i18n="qwen.endpoint"></span><input type="text" name="endpoint_qwen" placeholder="https://dashscope-intl.aliyuncs.com"><span class="hint" data-i18n="qwen.endpointHint"></span></label>
           <label>Endpoint MiniMax <input type="text" name="endpoint_minimax" placeholder="https://api.minimax.io"></label>
+          <label>Endpoint WaveSpeed <input type="text" name="endpoint_wavespeed" placeholder="https://api.wavespeed.ai/api/v3"></label>
           <label>Endpoint Suno <input type="text" name="endpoint_suno" placeholder="https://api.sunoapi.org"></label>
-          <label><span data-i18n="config.advanced.defaultSunoModel">Modelo Suno por defecto</span> <input type="text" name="sunoModelId" placeholder="V5_5"></label>
+          <label><span data-i18n="config.advanced.defaultSunoModel">Modelo Suno por defecto</span> <input type="text" name="sunoModelId" placeholder="V6"></label>
           <label><span data-i18n="llms.globalContext"></span><textarea name="llmGlobalContext" rows="7" maxlength="20000"></textarea><span class="hint" data-i18n="llms.contextHint"></span></label>
           <label><span data-i18n="config.advanced.openaiPricingModel">Modelo de OpenAI (precios)</span> <input type="text" name="openaiModel" placeholder="gpt-5-mini"></label>
         </div>
@@ -1110,6 +1116,16 @@
 </div>
 
 <!-- Información del asset -->
+<div id="errorDetailModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="errorDetailTitle">
+  <div class="modal-box form-modal-box error-detail-box">
+    <div class="modal-head"><div><h3 id="errorDetailTitle" data-i18n="create.queue.errorTitle">Mensaje de error completo</h3><p id="errorDetailLabel" class="hint"></p></div><button id="errorDetailClose" type="button" class="icon-btn" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div id="errorDetailText" class="error-detail-text"></div>
+    <div class="form-modal-actions">
+      <button id="errorDetailCopy" type="button" class="mini-btn" data-i18n="create.queue.errorCopy">Copiar mensaje</button>
+      <button id="errorDetailDone" type="button" class="mini-btn accent" data-i18n="common.close">Cerrar</button>
+    </div>
+  </div>
+</div>
 <div id="savedRequestsModal" class="modal" hidden>
   <div class="modal-box asset-info-box">
     <div class="modal-head"><h3 data-i18n="recovery.requests"></h3><button id="savedRequestsClose" class="icon-btn" data-i18n-aria-label="common.close">×</button></div>
@@ -1218,11 +1234,11 @@
     <label><span data-i18n="common.description">Descripción</span><textarea id="projectDescription" rows="3" maxlength="5000" placeholder="Objetivo, entregables y contexto del proyecto…" data-i18n-placeholder="projects.editor.descriptionPlaceholder"></textarea></label>
     <label><span data-i18n="projects.deadline">Fecha límite</span><input id="projectDeadline" type="date"></label>
     <label class="check-row"><input id="projectNsfw" type="checkbox"> <span data-i18n="common.nsfwContent">Contenido NSFW</span></label>
-    <section class="project-assets-block">
-      <div class="project-section-head"><strong data-i18n="projects.characters">Personajes</strong></div>
+    <details id="projectCharactersSection" class="project-assets-block collapsible-section">
+      <summary class="project-section-head"><strong data-i18n="projects.characters">Personajes</strong><span id="projectCharactersCount" class="hint"></span></summary>
       <p class="hint" data-i18n="projects.charactersHint">Seleccioná los personajes del proyecto. Desmarcarlos solo quita su asociación al guardar.</p>
       <div id="projectCharacterChoices" class="project-character-choices"></div>
-    </section>
+    </details>
     <section id="projectAssetsBlock" class="project-assets-block">
       <div class="project-section-head"><strong data-i18n="projects.associatedAssets">Assets asociados</strong><span id="projectAssetsCount" class="hint"></span><button type="button" id="projectChooseAssets" class="mini-btn" aria-expanded="false" aria-controls="projectAssetPicker"><svg class="ic"><use href="#i-plus"/></svg> <span data-i18n="projects.chooseAssets">Añadir assets</span></button></div>
       <div id="projectAssetsList" class="series-assets-list"></div>
@@ -1245,6 +1261,23 @@
       <button type="submit" class="generate-btn small" data-i18n="common.save">Guardar</button>
     </div>
   </form>
+</div>
+
+<!-- Prompts de una serie o un proyecto -->
+<div id="workspacePromptsModal" class="modal" hidden>
+  <div class="modal-box form-modal-box workspace-prompts-box">
+    <div class="modal-head">
+      <div><h3 id="workspacePromptsTitle"></h3><p class="hint" data-i18n="workspacePrompts.lead"></p></div>
+      <button type="button" class="icon-btn" id="workspacePromptsClose" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <p id="workspacePromptsReadOnly" class="hint" data-i18n="workspacePrompts.readOnly" hidden></p>
+    <div id="workspacePromptsList" class="workspace-prompts-list"></div>
+    <details id="workspacePromptsAdd" class="collapsible-section">
+      <summary><strong data-i18n="workspacePrompts.add"></strong></summary>
+      <input id="workspacePromptsSearch" class="workspace-prompts-search" type="search" data-i18n-placeholder="create.prompts.search">
+      <div id="workspacePromptsCandidates" class="workspace-prompts-list"></div>
+    </details>
+  </div>
 </div>
 
 <!-- Asociar uno o varios assets a un proyecto -->
@@ -1277,8 +1310,10 @@
       <label><span data-i18n="series.editor.secondsPerChapter">Segundos por capítulo</span><input id="seriesChapterSeconds" type="number" min="1" max="36000" value="90" required></label>
     </div>
     <div id="seriesStructureHint" class="hint"></div>
-    <div class="series-field-label" data-i18n="characters.title">Personajes</div>
-    <div id="seriesCharacterChips" class="chips"></div>
+    <details id="seriesCharactersSection" class="collapsible-section series-characters-section">
+      <summary><span class="series-field-label" data-i18n="characters.title">Personajes</span><span id="seriesCharactersCount" class="hint"></span></summary>
+      <div id="seriesCharacterChips" class="chips"></div>
+    </details>
     <div id="seriesAssetsBlock" hidden>
       <div class="series-field-label" data-i18n="series.editor.associatedAssets">Assets asociados</div>
       <div id="seriesAssetsList" class="series-assets-list"></div>
@@ -1588,6 +1623,7 @@
 <script src="character-profile.js"></script>
 <script src="character-memberships.js"></script>
 <script src="workspace-pin.js"></script>
+<script src="workspace-prompts.js"></script>
 <script src="dictation.js"></script>
 <script src="model-families.js"></script>
 <script src="video-thumbnails.js"></script>

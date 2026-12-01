@@ -56,7 +56,7 @@ function pinContext({ pin = null, storage = {} } = {}) {
       return { ...list.find((item) => item.id === id), assetKeys: options.body.keys };
     },
     renderSeries: () => renders.push('series'), renderProjects: () => renders.push('projects'), renderCharacters: () => renders.push('characters'),
-    renderElements: () => renders.push('elements'), renderAssetsGrid: () => renders.push('assets'), renderPromptsPanel: () => renders.push('prompts'),
+    renderElements: () => renders.push('elements'), renderAssetsGrid: () => renders.push('assets'), renderAssetFilterOptions: () => renders.push('assetFilters'), renderPromptsPanel: () => renders.push('prompts'),
     updateAssetSelection: () => {}, replaceWorkspaceProject
   });
   vm.runInContext(read('public/character-memberships.js'), context);

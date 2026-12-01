@@ -910,6 +910,18 @@ pre[class*="language-"] { background: rgba(10,5,18,.65); border: 1px solid var(-
 .job-prompt { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .job-error { color: #fda4af; }
 .job-actions { display: flex; gap: 5px; }
+.error-detail-box { max-width: 720px; }
+.error-detail-box .modal-head { margin-bottom: 0; align-items: flex-start; gap: 12px; }
+.error-detail-box .modal-head .hint { margin-top: 4px; }
+.error-detail-text {
+  max-height: 50vh; overflow: auto;
+  background: rgba(10,5,18,.7); border: 1px solid rgba(251, 113, 133, 0.4);
+  color: #fda4af; padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.55;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.error-detail-text a { color: var(--violet); text-decoration: underline; }
+.error-detail-text a:hover { color: var(--text); }
 
 .history-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .history-head h3 { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 1.4px; }
@@ -2450,3 +2462,32 @@ body.asset-player-open main { padding-bottom: 132px; }
 .outline-edit-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px; }
 .outline-edit-grid fieldset { margin:0; min-width:0; padding:16px; border:1px solid var(--range-color,var(--border)); background:var(--bg2); display:grid; align-content:start; gap:12px; }
 .outline-edit-grid label { display:grid; gap:6px; color:var(--muted); }
+
+/* Collapsible editor sections: characters in the project and series editors, prompts to add. */
+.collapsible-section > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; user-select: none; }
+.collapsible-section > summary::-webkit-details-marker { display: none; }
+.collapsible-section > summary::before { content: ''; flex: 0 0 auto; width: 7px; height: 7px; margin: 0 2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.collapsible-section[open] > summary::before { transform: rotate(45deg); }
+.collapsible-section > summary:hover::before { border-color: var(--text); }
+.collapsible-section > summary:focus-visible { outline: 1px solid var(--violet); outline-offset: 2px; }
+details.project-assets-block { display: block; }
+details.project-assets-block > * + * { margin-top: 9px; }
+details.project-assets-block > summary.project-section-head { justify-content: flex-start; }
+.series-characters-section[open] > .chips { margin-top: 10px; }
+
+/* Prompts of a series or project */
+.workspace-prompts-box { max-width: 760px; }
+.workspace-prompts-list { display: flex; flex-direction: column; gap: 6px; max-height: 42vh; overflow-y: auto; }
+.workspace-prompt-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border-soft); background: rgba(139, 92, 246, 0.06); }
+.workspace-prompt-row .p-mode { flex: none; color: var(--muted); }
+.workspace-prompt-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.workspace-prompt-copy strong { font-size: 13px; overflow-wrap: anywhere; }
+.workspace-prompt-copy > span:last-child { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-prompt-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+#workspacePromptsAdd { padding-top: 12px; border-top: 1px solid var(--border-soft); }
+#workspacePromptsAdd[open] > summary { margin-bottom: 10px; }
+.form-modal-box .workspace-prompts-search { margin-bottom: 8px; padding: 8px 10px; }
+@media (max-width: 560px) {
+  .workspace-prompt-row { flex-wrap: wrap; }
+  .workspace-prompt-actions { width: 100%; justify-content: flex-end; }
+}

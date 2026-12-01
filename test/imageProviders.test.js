@@ -47,12 +47,12 @@ describe('proveedores de edición de imagen', () => {
     assert.equal(outputs[0].buffer.toString(), 'seedream-pro');
   });
 
-  test('WaveSpeed and FireRed are gone from the catalog, settings, code and both languages', () => {
+  test('FireRed stays gone; WaveSpeed is only a video provider (MAGI-2)', () => {
     assert.equal(IMAGE_MODELS.some((model) => model.provider === 'wavespeed' || /firered/i.test(model.id)), false);
     assert.equal('generateFireRed' in providers, false);
     assert.equal(Object.keys(DEFAULT_PRICING.image).some((id) => /firered/i.test(id)), false);
     for (const file of ['server.js', 'public/app.js', 'public/index.html', 'public/model-families.js', 'lib/providers.js', 'public/locales/es.js', 'public/locales/en.js']) {
-      assert.doesNotMatch(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /wavespeed|firered/i, file);
+      assert.doesNotMatch(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /firered/i, file);
     }
   });
 });

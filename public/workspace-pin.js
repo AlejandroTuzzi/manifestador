@@ -35,6 +35,7 @@ function refreshWorkspacePinViews() {
   renderElements();
   renderSeries();
   renderProjects();
+  renderAssetFilterOptions();
   renderAssetsGrid();
   updateAssetSelection();
   if (!$('#promptsPanel').hidden) renderPromptsPanel();
@@ -92,6 +93,32 @@ function pinnedHasMember(entity, id, pinned = pinnedWorkspace()) {
   return Boolean(pinned) && (pinned.item[MEMBERSHIP_ENTITIES[entity].field] || []).includes(id);
 }
 
+// While something is pinned, character and location/object choosers only offer its members.
+// keepId keeps the owner a field already points to, so an existing choice is never dropped silently.
+function inPinnedScope(entity, owner, keepId = '') {
+  const pinned = pinnedWorkspace();
+  return !pinned || (Boolean(keepId) && owner?.id === keepId) || pinnedHasMember(entity, owner?.id, pinned);
+}
+
+function pinnedScope(entity, list, keepId = '') {
+  return (list || []).filter((owner) => inPinnedScope(entity, owner, keepId));
+}
+
+// Empty text for a chooser: names the pinned item when the pin is what left it empty.
+function pinnedEmptyText(entity, fallback) {
+  const pinned = pinnedWorkspace();
+  return pinned ? tr(entity === 'character' ? 'pin.noCharacters' : 'pin.noElements', { name: pinned.label }) : fallback;
+}
+
+// Imports skip the editor, so they join the pinned item here.
+async function joinPinnedAfterCreate(entity, id) {
+  const pinned = pinnedWorkspace();
+  if (!pinned || !id) return null;
+  const target = { [pinned.item.id]: true };
+  await sendMemberships(entity, id, pinned.kind === 'series' ? { series: target, projects: {} } : { series: {}, projects: target });
+  return pinned;
+}
+
 // Button that replaces "associate to series" and "associate to project" for a character or location.
 function pinnedOwnerButtonHtml(entity, id, actionAttribute) {
   const pinned = pinnedWorkspace();
@@ -134,6 +161,7 @@ async function assignOwnerToPinned(entity, id) {
     await sendMemberships(entity, id, pinned.kind === 'series' ? { series: target, projects: {} } : { series: {}, projects: target });
     toast(tr('pin.ownerAssigned', { owner: owner?.name || '', name: pinned.label }));
     MEMBERSHIP_ENTITIES[entity].render();
+    if (entity === 'character') renderAssetFilterOptions();
     return true;
   } catch (error) {
     toast(error.message, 'err');
