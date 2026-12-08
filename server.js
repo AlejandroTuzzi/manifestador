@@ -125,7 +125,9 @@ const DEFAULT_CONFIG = {
     ark: 'https://ark.ap-southeast.bytepluses.com/api/v3',
     minimax: 'https://api.minimax.io',
     wavespeed: WAVESPEED_ENDPOINT,
-    suno: 'https://api.sunoapi.org'
+    suno: 'https://api.sunoapi.org',
+    // Optional HappyWan host (the workspace's maas.aliyuncs.com address); empty uses the Qwen/Wan endpoint.
+    happywan: ''
   },
   seedreamModelId: 'dola-seedream-5-0-flash-260915',
   seedreamProModelId: 'dola-seedream-5-0-pro-260628',
@@ -955,7 +957,7 @@ const generateMiniMaxH3Video = options => sendWithWavReferences(options, generat
 const regenerateMiniMaxH3Video = options => sendWithWavReferences(options, regenerateMiniMaxH3VideoRaw, (prepared, ffmpeg) => validateMiniMaxH3Media(prepared.mediaRefs, ffmpeg));
 const generateSeedance25Video = options => sendWithWavReferences(options, generateSeedance25VideoRaw, (prepared, ffmpeg) => validateSeedance25Media(prepared.mediaRefs, ffmpeg));
 const generateWanVideo = options => sendWithWavReferences(options, generateWanVideoRaw, (prepared, ffmpeg) => validateWanMedia(prepared.mediaRefs, {
-  mode: prepared.mode, duration: prepared.duration, probeDuration: file => probeMediaDuration(ffmpeg, file), probeDimensions: file => probeVideoDimensions(ffmpeg, file)
+  apiModel: prepared.apiModel, mode: prepared.mode, duration: prepared.duration, probeDuration: file => probeMediaDuration(ffmpeg, file), probeDimensions: file => probeVideoDimensions(ffmpeg, file)
 }));
 
 async function timedGeneration(fn) {
@@ -1590,7 +1592,8 @@ async function runVideoGeneration(req) {
   if (!prompt) throw new Error('El prompt está vacío.');
 
   const requestedMode = String(req.mode || 'reference');
-  const mode = model.provider === 'omni' && ['reference', 'frames', 'edit', 'extend'].includes(requestedMode)
+  const mode = (model.provider === 'omni' && ['reference', 'frames', 'edit', 'extend'].includes(requestedMode))
+    || (model.happywan && model.modes.includes(requestedMode))
     ? requestedMode
     : ['wan', 'siray', 'wavespeed'].includes(model.provider) && requestedMode === 'first' ? 'first'
     : requestedMode === 'frames' ? 'frames' : 'reference';
@@ -1620,7 +1623,9 @@ async function runVideoGeneration(req) {
 
   const aspectRatio = model.aspectRatios.includes(req.aspectRatio) ? req.aspectRatio : model.aspectRatios[0];
   const resolution = model.resolutions.includes(req.resolution) ? req.resolution : model.resolutions[0];
-  const duration = model.durations.includes(Number(req.duration)) ? Number(req.duration) : model.durations[0];
+  // HappyWan edits keep the source length, so the API only accepts automatic duration there.
+  const duration = model.happywan && mode === 'edit' ? -1
+    : model.durations.includes(Number(req.duration)) ? Number(req.duration) : model.durations[0];
   const audio = model.audio ? Boolean(req.audio) : null;
 
   const hasPoserRef = refs.some((key) => String(key).startsWith('poser/'));
@@ -1643,10 +1648,10 @@ async function runVideoGeneration(req) {
 
   if (model.provider === 'wan') {
     const ffmpeg = !req.wanTaskId && mediaRefs.some(ref => ref.kind !== 'image') ? await resolveFfmpegExecutable(cfg.ffmpegPath) : null;
-    const wanInput = req.wanTaskId ? { video: Number(req.wanInputVideoSeconds) || 0 } : await validateWanMedia(mediaRefs, { mode, duration,
+    const wanInput = req.wanTaskId ? { video: Number(req.wanInputVideoSeconds) || 0 } : await validateWanMedia(mediaRefs, { apiModel: model.apiModel, mode, duration,
       probeDuration: file => probeMediaDuration(ffmpeg, file), probeDimensions: file => probeVideoDimensions(ffmpeg, file) });
     const recoveryId = req.wanRecoveryId || newId();
-    const video = await generateWanVideo({ apiKey: cfg.keys.qwen, endpoint: cfg.endpoints.qwen,
+    const video = await generateWanVideo({ apiKey: cfg.keys.qwen, endpoint: (model.endpointKey && cfg.endpoints[model.endpointKey]) || cfg.endpoints.qwen,
       apiModel: model.apiModel, prompt: req.wanSentPrompt || sentPrompt, mediaRefs, mode, aspectRatio, resolution, duration, audio,
       options: req.wanOptions || {}, taskId: req.wanTaskId,
       onFailed: async () => updateJson('wan-tasks.json', [], jobs => jobs.map(job => job.id === recoveryId ? { ...job, failed: true } : job)),
@@ -1659,15 +1664,19 @@ async function runVideoGeneration(req) {
       return existing;
     }
     const key = await saveBuffer('video', `${ts()}-${model.id}-${newId()}.mp4`, video.buffer);
+    // HappyWan can return the clean last frame, kept as an image to start the next shot from.
+    const lastFrame = video.lastFrame ? await saveBuffer('generated', `${ts()}-${model.id}-last-frame-${newId()}.jpg`, video.lastFrame) : null;
     const outputSeconds = Number(video.usage.output_video_duration || video.usage.duration) || (duration > 0 ? duration : 0);
-    const billedSeconds = outputSeconds + (Number(video.usage.input_video_duration) || wanInput.video || 0);
+    // An extension bills what it returns (only the new segment, or the whole clip when it grows both ways).
+    const billedSeconds = model.happywan && mode === 'extend' ? outputSeconds
+      : outputSeconds + (Number(video.usage.input_video_duration) || wanInput.video || 0);
     const cost = videoPrice(await getPricing(), model.id, resolution) * billedSeconds;
     const entry = { id: newId(), ts: Date.now(), type: 'video', modelId: model.id, modelName: model.name,
       prompt, sentPrompt: video.finalPrompt, mode, aspectRatio, resolution, duration: outputSeconds, audio: Boolean(audio),
       avoidMusic: req.avoidMusic !== false, refs, refKinds: mediaRefs.map(ref => ref.kind), characterId: req.characterId || null,
       outputs: [key], errors: [], cost: Number(cost.toFixed(6)), wanTaskId: video.taskId,
       generationRequestId: req.generationRequestId || null,
-      wanOptions: req.wanOptions || {}, requestedDuration: duration, wanUsage: video.usage };
+      wanOptions: req.wanOptions || {}, requestedDuration: duration, wanUsage: video.usage, ...(lastFrame ? { lastFrame } : {}) };
     await updateJson('history.json', [], entries => [entry, ...entries].slice(0, 1000));
     await recordAssetMetadata(entry);
     await recordCost({ type: 'video', modelId: model.id, label: `${model.name} ${resolution}`, units: billedSeconds, unitLabel: 'segundo(s)', cost });
@@ -4334,7 +4343,8 @@ const server = http.createServer(async (req, res) => {
         language: body.language !== undefined ? normalizeInterfaceLanguage(body.language) : normalizeInterfaceLanguage(cfg.language),
         keys: { ...cfg.keys, ...(body.keys || {}) },
         paths: { ...cfg.paths, ...(body.paths || {}) },
-        endpoints: { ...cfg.endpoints, ...(body.endpoints || {}), qwen: qwenEndpoint(body.endpoints?.qwen ?? cfg.endpoints.qwen) },
+        endpoints: { ...cfg.endpoints, ...(body.endpoints || {}), qwen: qwenEndpoint(body.endpoints?.qwen ?? cfg.endpoints.qwen),
+          happywan: String(body.endpoints?.happywan ?? cfg.endpoints.happywan ?? '').trim() ? qwenEndpoint(String(body.endpoints?.happywan ?? cfg.endpoints.happywan).trim()) : '' },
         seedreamModelId: body.seedreamModelId ?? cfg.seedreamModelId,
         seedreamProModelId: body.seedreamProModelId ?? cfg.seedreamProModelId,
         seedance25ModelId: body.seedance25ModelId ?? cfg.seedance25ModelId,

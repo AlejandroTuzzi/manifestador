@@ -259,11 +259,11 @@
           </div>
         </div>
         <div id="wanVideoControls" class="heygen-video-controls" hidden>
-          <div class="control-row"><label data-i18n="wan.seed"></label><input id="wanSeed" class="text-input" type="number" min="-1" max="2147483647" value="-1"></div>
-          <div class="control-row"><label data-i18n="wan.options"></label><label class="poser-toggle"><input id="wanPromptExtend" type="checkbox" checked><span data-i18n="wan.promptExtend"></span></label><label class="poser-toggle"><input id="wanWatermark" type="checkbox"><span data-i18n="wan.watermark"></span></label></div>
-          <div class="control-row"><label data-i18n="wan.context"></label><select id="wanContextType" class="select"><option value="link" data-i18n="wan.link"></option><option value="file" data-i18n="wan.file"></option></select><input id="wanContextUrl" type="url" class="text-input" placeholder="https://"></div>
-          <p class="hint" data-i18n="wan.contextHint"></p>
-          <p class="hint" data-i18n="wan.priceHint"></p>
+          <div class="control-row" id="wanSeedRow"><label data-i18n="wan.seed"></label><input id="wanSeed" class="text-input" type="number" min="-1" max="2147483647" value="-1"></div>
+          <div class="control-row"><label data-i18n="wan.options"></label><label class="poser-toggle" id="wanPromptExtendOption"><input id="wanPromptExtend" type="checkbox" checked><span data-i18n="wan.promptExtend"></span></label><label class="poser-toggle"><input id="wanWatermark" type="checkbox"><span data-i18n="wan.watermark"></span></label><label class="poser-toggle" id="wanLastFrameOption" hidden><input id="wanLastFrame" type="checkbox"><span data-i18n="happywan.lastFrame"></span></label></div>
+          <div class="control-row" id="wanContextRow"><label data-i18n="wan.context"></label><select id="wanContextType" class="select"><option value="link" data-i18n="wan.link"></option><option value="file" data-i18n="wan.file"></option></select><input id="wanContextUrl" type="url" class="text-input" placeholder="https://"></div>
+          <p class="hint" id="wanContextHint" data-i18n="wan.contextHint"></p>
+          <p class="hint" id="wanPriceHint" data-i18n="wan.priceHint"></p>
         </div>
         <div id="h3VideoControls" class="heygen-video-controls" hidden>
           <div class="control-row">
@@ -1047,6 +1047,7 @@
           <label><span data-i18n="config.advanced.seedanceMiniId">ID de modelo Seedance 2.0 Mini</span> <input type="text" name="seedanceMiniModelId" placeholder="dreamina-seedance-2-0-mini-260615"></label>
           <label>Endpoint Ark <input type="text" name="endpoint_ark"></label>
           <label><span data-i18n="qwen.endpoint"></span><input type="text" name="endpoint_qwen" placeholder="https://dashscope-intl.aliyuncs.com"><span class="hint" data-i18n="qwen.endpointHint"></span></label>
+          <label><span data-i18n="happywan.endpoint"></span><input type="text" name="endpoint_happywan" placeholder="https://WORKSPACE.ap-southeast-1.maas.aliyuncs.com"><span class="hint" data-i18n="happywan.endpointHint"></span></label>
           <label>Endpoint MiniMax <input type="text" name="endpoint_minimax" placeholder="https://api.minimax.io"></label>
           <label>Endpoint WaveSpeed <input type="text" name="endpoint_wavespeed" placeholder="https://api.wavespeed.ai/api/v3"></label>
           <label>Endpoint Suno <input type="text" name="endpoint_suno" placeholder="https://api.sunoapi.org"></label>

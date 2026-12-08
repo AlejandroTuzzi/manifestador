@@ -913,7 +913,7 @@ function supportsMultimediaVideoRefs(model = currentVideoModel()) {
 
 function videoModeAllowsMultimedia(model = currentVideoModel(), mode = state.video.mode) {
   if (!supportsMultimediaVideoRefs(model)) return false;
-  return mode === 'reference' || (model?.provider === 'omni' && ['edit', 'extend'].includes(mode));
+  return mode === 'reference' || (model?.provider === 'omni' && ['edit', 'extend'].includes(mode)) || Boolean(model?.multimediaModes?.includes(mode));
 }
 
 function typedVideoReferenceMention(model, kind, number) {
@@ -923,12 +923,29 @@ function typedVideoReferenceMention(model, kind, number) {
 }
 
 function availableVideoDurations(model, mode = state.video.mode) {
+  if (model.happywan && mode === 'edit') return [-1];
+  if (model.durationChips) {
+    const chips = model.durationChips.filter((value) => model.durations.includes(value));
+    const extra = model.durations.includes(state.video.duration) && !chips.includes(state.video.duration) ? [state.video.duration] : [];
+    return [...chips, ...extra].sort((a, b) => (a === -1) - (b === -1) || a - b);
+  }
   if (model.provider === 'omni' && mode === 'edit' && state.video.omniPreviousInteractionId) {
     const source = Math.round(state.video.omniCumulativeDuration);
     if (model.durations.includes(source)) return [source];
   }
   const maximum = model.modeMaxDuration?.[mode];
   return maximum ? model.durations.filter((value) => value <= maximum) : model.durations;
+}
+
+function videoDurationLabel(model, value, mode = state.video.mode) {
+  if (value !== -1) return `${value}s`;
+  if (!model?.happywan) return tr('wan.smartDuration');
+  return tr(mode === 'edit' ? 'happywan.sameDuration' : 'happywan.smartDuration');
+}
+
+// HappyWan's own hints per mode; first and last frame share Wan's.
+function happyWanHint(mode) {
+  return tr({ reference: 'happywan.refsHint', first: 'wan.firstHint', frames: 'create.video.framesHint', edit: 'happywan.editHint', extend: 'happywan.extendHint' }[mode] || 'happywan.refsHint');
 }
 
 function renderVideoControls() {
@@ -954,14 +971,17 @@ function renderVideoControls() {
   if (!m.aspectRatios.includes(state.video.aspectRatio)) state.video.aspectRatio = m.aspectRatios[0];
   if (!m.resolutions.includes(state.video.resolution)) state.video.resolution = m.resolutions[0];
   const videoDurations = availableVideoDurations(m);
-  if (!videoDurations.includes(state.video.duration)) state.video.duration = isOmni ? videoDurations.at(-1) : videoDurations[0];
+  if (!videoDurations.includes(state.video.duration)) state.video.duration = isOmni ? videoDurations.at(-1) : videoDurations.includes(m.defaultDuration) ? m.defaultDuration : videoDurations[0];
+  // Edit and extend keep the source framing, so HappyWan only takes "adaptive" there.
+  const videoRatios = m.happywan && ['edit', 'extend'].includes(state.video.mode) ? ['adaptive'] : m.aspectRatios;
+  if (!videoRatios.includes(state.video.aspectRatio)) state.video.aspectRatio = videoRatios[0];
   if (state.refs.length > activeRefLimit()) state.refs = state.refs.slice(0, activeRefLimit());
 
   chipRow($('#videoModelChips'), state.videoModels.map((x) => x.id), m.id,
     (id) => {
       state.video.modelId = id;
       const next = state.videoModels.find((model) => model.id === id);
-      if (next?.provider !== 'omni' && ['edit', 'extend'].includes(state.video.mode)) state.video.mode = 'reference';
+      if (['edit', 'extend'].includes(state.video.mode) && next?.provider !== 'omni' && !next?.modes?.includes(state.video.mode)) state.video.mode = 'reference';
       if (!supportsMultimediaVideoRefs(next)) state.refs = state.refs.filter((ref) => referenceKind(ref) === 'image');
       else if (next.mediaLimits) state.refs = state.refs.filter((ref) => next.mediaLimits[referenceKind(ref)] !== 0);
       renderVideoControls();
@@ -971,6 +991,8 @@ function renderVideoControls() {
   if (!videoModes.includes(state.video.mode)) state.video.mode = 'reference';
   chipRow($('#videoModeChips'), videoModes, state.video.mode,
     (v) => {
+      // A HappyWan edit forces "same as the video"; leaving it goes back to a normal length.
+      if (m.happywan && (v === 'edit' || state.video.mode === 'edit') && v !== state.video.mode) state.video.duration = v === 'edit' ? -1 : m.defaultDuration;
       state.video.mode = v;
       if (!['edit', 'extend'].includes(v)) {
         state.video.omniPreviousInteractionId = '';
@@ -983,6 +1005,8 @@ function renderVideoControls() {
     (v) => tr(`create.video.mode.${v}`));
   $('#videoRefsHint').textContent = scene ? tr('heygenScene.hint') : isHeyGen
     ? tr('create.video.refsHeygen')
+    : m.happywan
+    ? happyWanHint(state.video.mode)
     : m.provider === 'wan'
     ? tr(state.video.mode === 'first' ? 'wan.firstHint' : state.video.mode === 'frames' ? 'create.video.framesHint' : 'wan.refsHint')
     : isH3 && state.video.mode === 'reference'
@@ -1003,7 +1027,7 @@ function renderVideoControls() {
     ? tr('create.video.refsDefault')
     : tr('create.video.framesHint');
   $('#videoRefsLabel').textContent = multimediaRefs ? tr('create.controls.references') : tr('create.controls.images');
-  chipRow($('#videoArChips'), scene && ['1080p','2k'].includes(state.video.resolution) ? ['16:9','9:16'] : m.aspectRatios, state.video.aspectRatio,
+  chipRow($('#videoArChips'), scene && ['1080p','2k'].includes(state.video.resolution) ? ['16:9','9:16'] : videoRatios, state.video.aspectRatio,
     (v) => { state.video.aspectRatio = v; renderVideoControls(); });
   chipRow($('#videoResChips'), sortedResolutions(m.resolutions), state.video.resolution,
     (v) => { state.video.resolution = v; renderVideoControls(); });
@@ -1015,7 +1039,7 @@ function renderVideoControls() {
       renderVideoControls();
       if (!$('#shotListPanel').hidden) renderShotList();
     },
-    (v) => v === -1 ? tr('wan.smartDuration') : `${v}s`);
+    (v) => videoDurationLabel(m, v));
 
   if (isH3) state.video.audio = true;
   $('#videoGenerateAudioOption').hidden = !m.audio;
@@ -1030,6 +1054,11 @@ function renderVideoControls() {
   $('#h3VideoControls').hidden = !isH3;
   $('#wanVideoControls').hidden = m.provider !== 'wan';
   $('#wanContextUrl').disabled = m.provider === 'wan' && state.video.mode !== 'reference';
+  // HappyWan has no seed, prompt rewriting or context documents, and can return the last frame.
+  for (const id of ['#wanSeedRow', '#wanPromptExtendOption', '#wanContextRow', '#wanContextHint']) $(id).hidden = Boolean(m.happywan);
+  $('#wanLastFrameOption').hidden = !m.returnsLastFrame;
+  $('#wanPriceHint').dataset.i18n = m.happywan ? 'happywan.priceHint' : 'wan.priceHint';
+  $('#wanPriceHint').textContent = tr($('#wanPriceHint').dataset.i18n);
   $('#omniVideoControls').hidden = !isOmni;
   if (isOmni) {
     const linked = ['edit', 'extend'].includes(state.video.mode) && Boolean(state.video.omniPreviousInteractionId);
@@ -1130,14 +1159,15 @@ function renderRefs() {
     const kind = referenceKind(r);
     const videoModel = isVideo ? currentVideoModel() : null;
     const typedMultimedia = isVideo && videoModeAllowsMultimedia(videoModel, refMode);
+    const typedRefMode = refMode === 'reference' || (Boolean(videoModel?.happywan) && refMode === 'edit');
     const typeNumber = state.refs.slice(0, i + 1).filter((ref) => referenceKind(ref) === kind).length;
     const d = document.createElement('div');
     d.className = `ref-thumb ref-${kind}` + (r.fromChar ? ' from-char' : '') + (isAsset ? ' verified-asset' : '');
     // cómo se cita esta ref en el prompt: en video Seedance exige @imageN;
     // en imagen se cita por su etiqueta (si tiene) para decirle quién es quién
     const typedMention = typedVideoReferenceMention(videoModel, kind, typeNumber);
-    const mention = typedMultimedia && refMode === 'reference' ? typedMention : refMode === 'reference' || !label ? `@image${i + 1}` : `@${label}`;
-    const badge = typedMultimedia && refMode === 'reference' ? `<button class="ref-at" title="${esc(tr('create.refs.insert', { mention: typedMention }))}">${kind === 'image' ? 'IMG' : kind === 'video' ? 'VID' : 'AUD'} ${typeNumber}</button>`
+    const mention = typedMultimedia && typedRefMode ? typedMention : refMode === 'reference' || !label ? `@image${i + 1}` : `@${label}`;
+    const badge = typedMultimedia && typedRefMode ? `<button class="ref-at" title="${esc(tr('create.refs.insert', { mention: typedMention }))}">${kind === 'image' ? 'IMG' : kind === 'video' ? 'VID' : 'AUD'} ${typeNumber}</button>`
       : refMode === 'reference' ? `<button class="ref-at" title="${esc(tr('create.refs.insert', { mention: `@image${i + 1}` }))}">@${i + 1}</button>`
       : refMode === 'frames' ? `<span class="ref-badge">${esc(tr(i === 0 ? 'create.refs.start' : 'create.refs.end'))}</span>`
       : !isVideo && !isAsset ? `<button class="ref-at" title="${esc(tr('create.refs.insert', { mention }))}">${esc(mention)}</button>`
@@ -1153,6 +1183,10 @@ function renderRefs() {
       renderHighlight();
     });
     d.querySelector('.ref-replace')?.addEventListener('click', () => openPicker(i));
+    d.querySelector('video')?.addEventListener('loadedmetadata', (event) => {
+      const seconds = Number(event.target.duration);
+      if (Number.isFinite(seconds) && seconds > 0 && r.seconds !== seconds) { r.seconds = seconds; updateEstimate(); }
+    });
     d.querySelector('.ref-label-btn')?.addEventListener('click', () => {
       const value = window.prompt(
         tr('create.refs.labelPrompt'),
@@ -1660,7 +1694,17 @@ async function generate() {
   }
   if (isHeyGen && state.video.heygenAuthMode === 'oauth' && !state.heygenOAuth.connected) return toast(tr('create.validation.heygenOauth'), 'err');
   if (isHeyGen && state.video.heygenAuthMode === 'key' && !state.config?.keys?.heygen) return toast(tr('create.validation.heygenKey'), 'err');
-  if (isVideo && model?.provider === 'wan') {
+  if (isVideo && model?.happywan) {
+    if (!state.config?.keys?.qwen) return toast(tr('errors.qwenKey'), 'err');
+    const counts = state.refs.reduce((n, ref) => (n[referenceKind(ref)]++, n), { image: 0, video: 0, audio: 0 });
+    const limits = model.mediaLimits;
+    if (counts.image > limits.image || counts.video > limits.video || counts.audio > limits.audio || state.refs.length > limits.total) {
+      return toast(tr('create.validation.seedanceModelLimits', { model: model.name, ...limits }), 'err');
+    }
+    if (['first', 'frames'].includes(state.video.mode) && (counts.video || counts.audio || counts.image !== (state.video.mode === 'first' ? 1 : 2))) return toast(tr('errors.wanFrames'), 'err');
+    if (state.video.mode === 'edit' && !counts.video) return toast(tr('errors.wanEditSource'), 'err');
+    if (state.video.mode === 'extend' && (counts.video !== 1 || counts.image || counts.audio)) return toast(tr('errors.wanExtendSource'), 'err');
+  } else if (isVideo && model?.provider === 'wan') {
     if (!state.config?.keys?.qwen) return toast(tr('errors.qwenKey'), 'err');
     const counts = state.refs.reduce((n, ref) => (n[referenceKind(ref)]++, n), { image: 0, video: 0, audio: 0 });
     if (counts.image > 10 || counts.video > 5 || counts.audio > 5) return toast(tr('errors.wanReferences'), 'err');
@@ -1730,7 +1774,7 @@ async function generate() {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     status: 'queued', prompt, createdAt: Date.now(),
     label: isImage ? `${model.name} · ${state.resolution} · ×${state.batch}`
-      : isVideo ? `${model.name} · ${state.video.resolution}${isHeyGen ? '' : ` · ${state.video.duration === -1 ? tr('wan.smartDuration') : `${state.video.duration}s`}`}`
+      : isVideo ? `${model.name} · ${state.video.resolution}${isHeyGen ? '' : ` · ${videoDurationLabel(model, state.video.duration)}`}`
       : isMusic ? `Suno ${state.music.version}${state.music.instrumental ? ` · ${tr('create.queue.instrumental')}` : ''}`
       : isComfy ? comfyJobLabel()
       : `${audioModel?.name || 'ElevenLabs'} · ${voice?.name || tr('create.history.voiceFallback')}`,
@@ -1752,7 +1796,8 @@ async function generate() {
       avoidMusic: state.video.avoidMusic !== false,
       ...(model.provider === 'wan' ? { wanOptions: { seed: $('#wanSeed').value,
         promptExtend: $('#wanPromptExtend').checked, watermark: $('#wanWatermark').checked,
-        contextType: $('#wanContextType').value, contextUrl: state.video.mode === 'reference' ? $('#wanContextUrl').value.trim() : '' } } : {}),
+        contextType: $('#wanContextType').value, contextUrl: state.video.mode === 'reference' && !model.happywan ? $('#wanContextUrl').value.trim() : '',
+        returnLastFrame: Boolean(model.returnsLastFrame) && $('#wanLastFrame').checked } } : {}),
       refs: state.refs.slice(0, activeRefLimit()).map((r) => r.key), labeledRefs,
       refKinds: state.refs.slice(0, activeRefLimit()).map(referenceKind),
       h3ContextIr: isH3 && state.video.h3ContextIr,
@@ -2134,6 +2179,47 @@ function omniHistoryActions(entry) {
   ].join('');
 }
 
+function happyWanModel() {
+  const current = currentVideoModel();
+  // Keep the HappyWan already chosen; otherwise the standard one, which costs less than Prime.
+  return current?.happywan ? current : state.videoModels.find((model) => model.id === 'happywan') || state.videoModels.find((model) => model.happywan);
+}
+
+function happyWanHistoryActions(entry) {
+  const model = happyWanModel();
+  const source = entry.outputs?.[0];
+  if (entry.type !== 'video' || !model || !/^video\//.test(String(source || ''))) return '';
+  const fits = !(Number(entry.duration) > 45.01);
+  const action = (act, icon, label) => `<button class="mini-btn accent" data-act="${act}">${IC(icon)} ${esc(tr(label))}</button>`;
+  return [
+    fits ? action('happywan-edit', 'edit', 'create.history.happywanEdit') : '',
+    fits ? action('happywan-extend', 'right', 'create.history.happywanExtend') : '',
+    entry.lastFrame ? action('happywan-continue', 'play', 'create.history.happywanContinue') : ''
+  ].join('');
+}
+
+function loadVideoIntoHappyWan(entry, action) {
+  const model = happyWanModel();
+  if (!model) return;
+  setMode('video');
+  state.video.modelId = model.id;
+  state.video.mode = action === 'continue' ? 'first' : action;
+  const resolution = String(entry.resolution || '').toUpperCase();
+  state.video.resolution = model.resolutions.includes(resolution) ? resolution : '720P';
+  state.video.aspectRatio = action === 'continue' && model.aspectRatios.includes(entry.aspectRatio) ? entry.aspectRatio : 'adaptive';
+  state.video.duration = action === 'edit' ? -1 : 5;
+  state.video.audio = entry.audio !== false;
+  state.refs = action === 'continue'
+    ? [{ key: entry.lastFrame, fromChar: false, kind: 'image', label: '' }]
+    : [{ key: entry.outputs[0], fromChar: false, kind: 'video', label: '', seconds: Number(entry.duration) || undefined }];
+  promptBox.value = '';
+  renderVideoControls();
+  renderHighlight();
+  goToCreate();
+  promptBox.focus();
+  toast(tr(`create.history.happywan${action[0].toUpperCase()}${action.slice(1)}Ready`, { model: model.name }));
+}
+
 function loadVideoIntoOmni(entry, action) {
   const model = omniModel();
   const canContinue = canContinueOmni(entry, model);
@@ -2225,6 +2311,7 @@ function showEntry(entry, outputIdx = 0) {
         <button class="mini-btn" data-act="regen">${IC('refresh')} ${esc(tr('create.history.regenerate'))}</button>
         ${h3PromotionAction(entry)}
         ${omniHistoryActions(entry)}
+        ${happyWanHistoryActions(entry)}
         <button class="mini-btn" data-act="edit">${IC('edit')} ${esc(tr('create.history.edit'))}</button>
         <a class="mini-btn" href="${fileUrl(key)}" download>${IC('download')} ${esc(tr('create.history.download'))}</a>
       </div>`;
@@ -2274,6 +2361,9 @@ function showEntry(entry, outputIdx = 0) {
       if (act === 'omni-edit') loadVideoIntoOmni(entry, 'edit');
       if (act === 'omni-extend') loadVideoIntoOmni(entry, 'extend');
       if (act === 'omni-upscale') loadVideoIntoOmni(entry, 'upscale');
+      if (act === 'happywan-edit') loadVideoIntoHappyWan(entry, 'edit');
+      if (act === 'happywan-extend') loadVideoIntoHappyWan(entry, 'extend');
+      if (act === 'happywan-continue') loadVideoIntoHappyWan(entry, 'continue');
       if (act === 'h3-2k-view') {
         const upgraded = existingH3Promotion(entry.id);
         if (upgraded) showEntry(upgraded);
@@ -2314,6 +2404,7 @@ async function regenerate(entry) {
     $('#wanWatermark').checked = entry.wanOptions?.watermark === true;
     $('#wanContextType').value = entry.wanOptions?.contextType || 'link';
     $('#wanContextUrl').value = entry.wanOptions?.contextUrl || '';
+    $('#wanLastFrame').checked = entry.wanOptions?.returnLastFrame === true;
     state.video.audio = Boolean(entry.audio);
     state.video.avoidMusic = entry.avoidMusic !== false;
     state.video.h3ContextIr = entry.h3ContextIr === true;
@@ -2432,6 +2523,7 @@ function editEntry(entry) {
     $('#wanWatermark').checked = entry.wanOptions?.watermark === true;
     $('#wanContextType').value = entry.wanOptions?.contextType || 'link';
     $('#wanContextUrl').value = entry.wanOptions?.contextUrl || '';
+    $('#wanLastFrame').checked = entry.wanOptions?.returnLastFrame === true;
     state.video.audio = Boolean(entry.audio);
     state.video.avoidMusic = entry.avoidMusic !== false;
     state.video.h3ContextIr = entry.h3ContextIr === true;
@@ -8631,6 +8723,17 @@ function imgPrice(modelId, res) {
   return t[res] ?? t.auto ?? t['1K'] ?? Object.values(t)[0] ?? 0;
 }
 
+// HappyWan bills the output plus the input video: an edit about doubles the source, an extension
+// bills what it returns and automatic length assumes the 45 s maximum. Unknown clips count 10 s.
+function happyWanBilledSeconds(model) {
+  const sourceSeconds = Math.min(45, state.refs.filter((ref) => referenceKind(ref) === 'video')
+    .reduce((sum, ref) => sum + (Number(ref.seconds) || 10), 0));
+  const output = state.video.duration === -1 ? Math.max(...model.durations) : state.video.duration;
+  if (state.video.mode === 'edit') return sourceSeconds * 2;
+  if (state.video.mode === 'extend') return output;
+  return output + (state.video.mode === 'reference' ? sourceSeconds : 0);
+}
+
 function updateEstimate() {
   const el = $('#costEstimate');
   if (!state.pricing) { el.textContent = ''; return; }
@@ -8658,11 +8761,12 @@ function updateEstimate() {
     }
     const perSec = t[state.video.resolution] ?? Object.values(t)[0] ?? 0;
     const wanInputEstimate = model?.provider === 'wan' && state.refs.some(ref => referenceKind(ref) === 'video') ? 15 : 0;
-    const estimatedSeconds = state.video.duration === -1 ? 30 : model?.provider === 'wan' ? Math.min(30, state.video.duration + wanInputEstimate) : state.video.duration;
+    const estimatedSeconds = model?.happywan ? happyWanBilledSeconds(model)
+      : state.video.duration === -1 ? 30 : model?.provider === 'wan' ? Math.min(30, state.video.duration + wanInputEstimate) : state.video.duration;
     const sirayInputSeconds = model?.provider === 'siray' && model.family === 'Wan' && state.refs.some(ref => referenceKind(ref) === 'video') ? 5 : 0;
     const sirayExtraImages = model?.id === 'siray-minimax-h3-spicy' ? Math.max(0, state.refs.filter(ref => referenceKind(ref) === 'image').length - 5) * 0.4 : 0;
     const p = perSec * (estimatedSeconds + sirayInputSeconds) + sirayExtraImages;
-    el.textContent = p ? `≈ $${p.toFixed(3)} (${state.video.duration === -1 ? tr('wan.smartDuration') : `${state.video.duration}s`})` : '';
+    el.textContent = p ? `≈ $${p.toFixed(3)} (${videoDurationLabel(model, state.video.duration)})` : '';
   } else if (state.mode === 'music') {
     const perTrack = state.pricing.music?.perTrack ?? 0;
     el.textContent = perTrack ? `≈ $${(perTrack * 2).toFixed(3)} (${tr('create.estimate.variants')})` : '';
@@ -8871,6 +8975,7 @@ function fillConfigForm() {
   f.endpoint_ark.value = c.endpoints.ark || '';
   f.endpoint_wavespeed.value = c.endpoints.wavespeed || '';
   f.endpoint_qwen.value = c.endpoints.qwen || '';
+  f.endpoint_happywan.value = c.endpoints.happywan || '';
   f.endpoint_suno.value = c.endpoints.suno || '';
   f.endpoint_minimax.value = c.endpoints.minimax || '';
   f.poserPrompt.value = c.poserPrompt || '';
@@ -9037,6 +9142,7 @@ $('#configForm').addEventListener('submit', async (e) => {
           ark: f.endpoint_ark.value.trim(),
           wavespeed: f.endpoint_wavespeed.value.trim(),
           qwen: f.endpoint_qwen.value.trim(),
+          happywan: f.endpoint_happywan.value.trim(),
           suno: f.endpoint_suno.value.trim(),
           minimax: f.endpoint_minimax.value.trim()
         },
